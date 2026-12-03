@@ -159,14 +159,21 @@
 
   function isEmptyVal(v) { return v === null || v === undefined || String(v).trim() === ''; }
 
-  function condMatch(row, cond, l) {
-    var v = row[cond.col];
+  /* 「在列表中」的值：优先用数组（值本身可能含逗号/分号，如核算维度 "客商:A; 状态:未结算"） */
+  function inVals(c) {
+    if (c.vals && c.vals.length) return c.vals;
+    return String(c.v || '').split(/[,，;；\n]/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ''; });
+  }
+
+  /* col = -1 是 PwC编号（虚拟列）：值不在 row 里，由 keyVal 传入（keys[行号]） */
+  function condMatch(row, cond, l, keyVal) {
+    var v = cond.col === -1 ? keyVal : row[cond.col];
     var type = l.types[cond.col] || 'text';
     var op = cond.op;
     if (op === 'empty') return isEmptyVal(v);
     if (op === 'nempty') return !isEmptyVal(v);
     if (op === 'in' || op === 'nin') {
-      var arr = String(cond.v || '').split(/[,，;；\n]/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ''; });
+      var arr = inVals(cond);
       if (!arr.length) return true;
       var hit = arr.some(function (a) { return String(v).trim() === a; });
       return op === 'in' ? hit : !hit;
@@ -212,14 +219,14 @@
     return (list || []).filter(function (c) { return c.on !== false; });
   }
   /* 一组条件对「一行」判定：AND = 全中，OR = 中其一；空组视为不约束 */
-  function condsHit(row, conds, logic, l) {
+  function condsHit(row, conds, logic, l, keyVal) {
     if (!conds.length) return true;
     var j;
     if (logic === 'OR') {
-      for (j = 0; j < conds.length; j++) if (condMatch(row, conds[j], l)) return true;
+      for (j = 0; j < conds.length; j++) if (condMatch(row, conds[j], l, keyVal)) return true;
       return false;
     }
-    for (j = 0; j < conds.length; j++) if (!condMatch(row, conds[j], l)) return false;
+    for (j = 0; j < conds.length; j++) if (!condMatch(row, conds[j], l, keyVal)) return false;
     return true;
   }
   function rowHasText(row, q) {
@@ -273,7 +280,7 @@
         for (var gi = 0; gi < groups.length; gi++) {
           var g = groups[gi], found = false;
           for (a = 0; a < keep.length; a++) {
-            if (condsHit(rows[keep[a]], g.conds, g.logic, l)) { hits.add(keep[a]); found = true; }
+            if (condsHit(rows[keep[a]], g.conds, g.logic, l, c.keys[keep[a]])) { hits.add(keep[a]); found = true; }
           }
           if (!found) { all = false; break; }
         }
@@ -285,7 +292,7 @@
       var rlogic = l.filters.logic === 'OR' ? 'OR' : 'AND';
       for (i = 0; i < n; i++) {
         if (!monthOk(i)) continue;
-        if (!condsHit(rows[i], rconds, rlogic, l)) continue;
+        if (!condsHit(rows[i], rconds, rlogic, l, c.keys[i])) continue;
         if (q && !rowHasText(rows[i], q)) continue;
         out.push(i);
       }
@@ -792,6 +799,11 @@
     if (c.op === 'between') {
       return '<span class="col">' + esc(name) + '</span> <span class="op">介于</span> <span class="val">' + esc(c.v) + ' ~ ' + esc(c.v2) + '</span>';
     }
+    if (c.op === 'in' || c.op === 'nin') {
+      var vs = inVals(c);
+      var show = vs.length > 3 ? vs.slice(0, 3).join('、') + ' 等 ' + vs.length + ' 个' : vs.join('、');
+      return '<span class="col">' + esc(name) + '</span> <span class="op">' + (OPLABEL[c.op] || c.op) + '</span> <span class="val">' + esc(show) + '</span>';
+    }
     return '<span class="col">' + esc(name) + '</span> <span class="op">' + (OPLABEL[c.op] || c.op) + '</span> <span class="val">' + esc(c.v) + '</span>';
   }
 
@@ -892,7 +904,7 @@
       var nm = c.col === -1 ? 'PwC编号' : (l.headers[c.col] || '');
       if (NIL_OPS[c.op]) return nm + OPLABEL[c.op];
       if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
-      if (c.op === 'in') return nm + '=' + String(c.v).split(/[,，;；]/).slice(0, 2).join('/');
+      if (c.op === 'in') return nm + '=' + inVals(c).slice(0, 2).join('/');
       return nm + OPLABEL[c.op] + String(c.v).slice(0, 10);
     }).join(' + ').slice(0, 40);
   }
@@ -1034,6 +1046,7 @@
     var nm = n.colName || 'PwC编号';
     if (NIL_OPS[n.op]) return nm + OPLABEL[n.op];
     if (n.op === 'between') return nm + ' ' + n.v + '~' + n.v2;
+    if (n.op === 'in' || n.op === 'nin') return nm + (OPLABEL[n.op] || n.op) + inVals(n).join('、');
     return nm + ' ' + (OPLABEL[n.op] || n.op) + ' ' + n.v;
   }
   function glibDesc(g) {
@@ -1058,7 +1071,7 @@
     return (l.filters.conds || []).map(function (cd) {
       return {
         colName: cd.col === -1 ? '' : (l.headers[cd.col] || ''),
-        op: cd.op, v: cd.v, v2: cd.v2, on: cd.on !== false
+        op: cd.op, v: cd.v, v2: cd.v2, vals: cd.vals, on: cd.on !== false
       };
     });
   }
@@ -1071,7 +1084,7 @@
         ci = l.headers.indexOf(n.colName);
         if (ci < 0) { miss.push(n.colName); return; }
       }
-      out.push({ col: ci, op: n.op, v: n.v, v2: n.v2, on: n.on !== false });
+      out.push({ col: ci, op: n.op, v: n.v, v2: n.v2, vals: n.vals, on: n.on !== false });
     });
     return { conds: out, miss: miss };
   }
@@ -1084,7 +1097,7 @@
         conds: (g.conds || []).map(function (cd) {
           return {
             colName: cd.col === -1 ? '' : (l.headers[cd.col] || ''),
-            op: cd.op, v: cd.v, v2: cd.v2, on: cd.on !== false
+            op: cd.op, v: cd.v, v2: cd.v2, vals: cd.vals, on: cd.on !== false
           };
         })
       };
@@ -1100,7 +1113,7 @@
           ci = l.headers.indexOf(n.colName);
           if (ci < 0) { miss.push(n.colName); return; }
         }
-        cs.push({ col: ci, op: n.op, v: n.v, v2: n.v2, on: n.on !== false });
+        cs.push({ col: ci, op: n.op, v: n.v, v2: n.v2, vals: n.vals, on: n.on !== false });
       });
       out.push({
         id: uid(), name: g.name || '', on: g.on !== false,
@@ -1501,7 +1514,7 @@
 
     // 当前列已有的值筛选（in 条件）
     var existing = (l.filters.conds || []).filter(function (c) { return c.col === ci && c.op === 'in'; })[0];
-    var selectedVals = existing ? String(existing.v).split(/[,，;；]/).map(function (s) { return s.trim(); }) : null;
+    var selectedVals = existing ? inVals(existing) : null;
 
     // 统计当前(其他条件过滤后)的值分布
     var baseIdx = filteredIdx(l);
@@ -1637,7 +1650,7 @@
         l.filters.conds = (l.filters.conds || []).filter(function (c) { return c.col !== ci; });
         if (vals.length) {
           var realVals = vals.map(function (v) { return v === '(空白)' ? '' : v; });
-          l.filters.conds.push({ col: ci, colName: name, op: 'in', v: realVals.join(','), on: true });
+          l.filters.conds.push({ col: ci, colName: name, op: 'in', v: realVals.join(','), vals: realVals, on: true });
         }
         if (raw !== '' && op) {
           if (op === 'between') {
@@ -2551,7 +2564,7 @@
       case 'ne': return nm + '不等于「' + c.v + '」';
       case 'starts': return nm + '开头是「' + c.v + '」';
       case 'ends': return nm + '结尾是「' + c.v + '」';
-      case 'in': return nm + '在列表中「' + String(c.v == null ? '' : c.v).split(/[,，;；]/).filter(function (x) { return x !== ''; }).join('、') + '」';
+      case 'in': return nm + '在列表中「' + inVals(c).map(function (x) { return x === '' ? '(空白)' : x; }).join('、') + '」';
       case 'empty': return nm + '为空';
       case 'nempty': return nm + '不为空';
       case 'between': return nm + '介于「' + c.v + ' ~ ' + c.v2 + '」';

@@ -359,6 +359,56 @@ await step('行条件在凭证维度下仍能收窄（凭证里要有一行满�
   return {全部:all, 只要银行存款:one, 行数:document.querySelectorAll('#tableWrap tbody tr').length};
 })()`));
 
+/* ---------- 16. PwC编号（虚拟列）筛选 + in 值含分隔符 ---------- */
+await step('PwC编号 表头值筛选 → 命中该凭证全部行（v0.7.1 修复）', () => ev(`(async()=>{
+  document.querySelector('[data-act=set-mode][data-m=row]').click();
+  await new Promise(r=>setTimeout(r,80));
+  document.querySelector('[data-act=reset-filter]').click();
+  await new Promise(r=>setTimeout(r,80));
+  document.querySelector('[data-act=hdr-menu][data-col="-1"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  // 勾 V1 的编号（第一个值）
+  const first=[...document.querySelectorAll('#hmList input')][0].value;
+  document.querySelector('#hmList input').click();
+  document.querySelector('[data-hm=apply]').click();
+  await new Promise(r=>setTimeout(r,180));
+  const rows=document.querySelectorAll('#tableWrap tbody tr').length;
+  return {勾的编号:first, 命中:window.__T.hit(), 表格行:rows};
+})()`, true));
+
+await step('PwC编号 包含 / 不为空 / 为空', () => ev(`(async()=>{
+  const l=window.__WB.S.lists[0];
+  const set=(op,v)=>{l.filters.conds=[{col:-1,op:op,v:v,on:true}];window.__WB.render();return window.__T.hit();};
+  const r1=set('contains','0001');
+  const r2=set('nempty','');
+  const r3=set('empty','');
+  return {包含0001:r1, 不为空:r2, 为空:r3};
+})()`, true));
+
+await step('核算维度（值里含分号）值筛选不再被拆碎', () => ev(`(async()=>{
+  document.querySelector('[data-act=reset-filter]').click();
+  await new Promise(r=>setTimeout(r,80));
+  const l=window.__WB.S.lists[0];
+  const ci=l.headers.indexOf('核算维度');
+  document.querySelector('[data-act=hdr-menu][data-col="'+ci+'"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  const boxes=[...document.querySelectorAll('#hmList input')];
+  const box=boxes.filter(b=>b.value.indexOf(';')>=0)[0]||boxes[0];
+  const first=box.value;
+  box.click();
+  document.querySelector('[data-hm=apply]').click();
+  await new Promise(r=>setTimeout(r,180));
+  const c=l.filters.conds[0];
+  return {勾的值:first, 存成数组:c.vals, 命中:window.__T.hit()};
+})()`, true));
+
+await step('旧格式 in 条件（只有 v，没有 vals）仍可用', () => ev(`(()=>{
+  const l=window.__WB.S.lists[0];
+  l.filters.conds=[{col:-1,op:'in',v:'2026年1期&转账&0001,2026年1期&转账&0002',on:true}];
+  window.__WB.render();
+  return {命中:window.__T.hit(), 表格行:document.querySelectorAll('#tableWrap tbody tr').length};
+})()`));
+
 /* ---------- 汇总 ---------- */
 await sleep(200);
 console.log('\n' + (errs.length ? '⚠ 运行期报错：\n' + errs.slice(0, 8).join('\n') : '✔ 无运行期报错'));

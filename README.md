@@ -4,7 +4,7 @@
 
 把导出的序时账 Excel 丢进来 → 拼出凭证号（PwC 编号）→ 按条件筛 → 按凭证抽 N 个 → 导出带「抽样明细 / 底稿粘贴 / 抽样参数」的工作簿。
 
-当前版本：**v0.7**（详见 [CHANGELOG.md](CHANGELOG.md)）
+当前版本：**v0.7.1**（详见 [CHANGELOG.md](CHANGELOG.md)）
 
 ---
 
