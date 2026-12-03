@@ -226,6 +226,36 @@ button { cursor: pointer; }
 .grid .c-key { position: sticky; }
 .key-cell { display: flex; align-items: center; gap: 6px; max-width: 260px; }
 .key-cell span { overflow: hidden; text-overflow: ellipsis; }
+.key-cell .v-in {
+  flex: 0 0 auto; font-style: normal; font-size: 9px; line-height: 1;
+  color: var(--ink-3); border: 1px solid var(--line-strong); border-radius: 3px;
+  padding: 2px 3px; background: #fff; white-space: nowrap;
+}
+
+/* 凭证内非命中行（v0.7） */
+.grid tbody tr.v-faint td { background: #fbfcfd; color: var(--ink-3); }
+.grid tbody tr.v-faint:hover td { background: #f4f6f9; }
+.grid tbody tr.v-faint .c-key { background: #fbfcfd; }
+
+/* 列宽拖拽（v0.7） */
+.col-rs {
+  position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
+  cursor: col-resize; z-index: 7; display: block;
+}
+.col-rs::after {
+  content: ""; position: absolute; top: 5px; bottom: 5px; right: 3px; width: 1px;
+  background: transparent; transition: background .12s;
+}
+.col-rs:hover::after, .col-rs.manual::after { background: var(--accent); }
+.col-rs:hover { background: rgba(255, 106, 0, .09); }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+.col-rs-tip {
+  position: fixed; z-index: 9999; background: var(--ink); color: #fff; font-size: 11px;
+  padding: 2px 6px; border-radius: 3px; pointer-events: none;
+  font-variant-numeric: tabular-nums; font-family: var(--mono); opacity: .93;
+}
+.chip.hide-chip { cursor: pointer; background: var(--amber-soft); border-color: #f0e0b8; color: var(--amber); }
+.chip.hide-chip:hover { background: #fbeccd; }
 .pool-flag { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 9px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
 
 .pager {
@@ -272,6 +302,51 @@ button { cursor: pointer; }
 .cond .del { border: 0; background: none; color: var(--ink-3); padding: 0 2px; line-height: 1; }
 .cond .del:hover { color: var(--red); }
 .cond-empty { color: var(--ink-3); font-size: 11.5px; padding: 4px 2px 8px; line-height: 1.6; }
+.cond-empty.sm { padding: 2px 2px 4px; font-size: 11px; }
+
+/* ---------- 筛选维度（v0.7）---------- */
+.dim-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: #fff; }
+.seg button {
+  border: 0; background: none; padding: 4px 10px; font-size: 12px; color: var(--ink-2);
+  cursor: pointer; line-height: 1.5;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: #f5f7f9; }
+.seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.dim-q {
+  flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-strong);
+  color: var(--ink-3); font-size: 10px; line-height: 13px; text-align: center; cursor: help;
+  background: #fff; font-weight: 700;
+}
+.dim-q:hover { color: var(--accent); border-color: var(--accent); }
+.dim-note {
+  font-size: 11px; color: var(--ink-3); line-height: 1.55; margin-bottom: 7px;
+  background: #f7f9fb; border-radius: 4px; padding: 4px 7px;
+}
+.logic-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.logic-row .lbl { font-size: 11px; color: var(--ink-3); }
+
+/* 凭证级条件组 */
+.vgrp { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 6px 7px; margin-bottom: 7px; background: #fff; }
+.vgrp.off { opacity: .55; }
+.vgrp.implicit { border-style: dashed; background: #fbfcfd; }
+.vgrp-h { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; }
+.vgrp-h .cbox { margin: 0; }
+.vgrp-h .idx {
+  font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft);
+  border-radius: 3px; padding: 1px 5px; flex: 0 0 auto;
+}
+.vgrp.implicit .vgrp-h .idx { color: var(--ink-2); background: #eef1f4; }
+.vgrp-h .vgrp-sum {
+  flex: 1; min-width: 0; font-size: 11px; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vgrp-h .btn { flex: 0 0 auto; white-space: nowrap; padding: 2px 6px; font-size: 11px; }
+.vgrp-h .del { border: 0; background: none; color: var(--ink-3); padding: 0 2px; line-height: 1; }
+.vgrp-h .del:hover { color: var(--red); }
+.vgrp .cond-list .cond { background: #fcfcfd; }
+.add-toggle.sm { padding: 3px 2px; font-size: 11.5px; width: 100%; margin-top: 4px; }
 
 .cond-add { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 7px; margin-top: 6px; background: #fbfcfd; }
 .cond-add select, .cond-add input {
@@ -552,6 +627,34 @@ button { cursor: pointer; }
 .val-item { display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 3px; font-size: 11.5px; cursor: pointer; }
 .val-item:hover { background: #f5f7f9; }
 .val-item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 表头值列表工具行（v0.7 全选） */
+.val-tools { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+.val-tools .allbox {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;
+  color: var(--ink-2); cursor: pointer; padding: 1px 3px; border-radius: 3px;
+}
+.val-tools .allbox:hover { background: #f5f7f9; }
+.val-tools .allbox input { margin: 0; }
+.val-tools .btn.sm { padding: 1px 6px; font-size: 11px; }
+.sel-cnt { float: right; font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.val-empty { font-size: 11px; color: var(--ink-3); padding: 8px 4px; text-align: center; }
+.col-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.col-acts .btn.sm {
+  padding: 3px 7px; font-size: 11.5px;
+  border-color: var(--line-strong); background: #fff; color: var(--ink-2);
+}
+.col-acts .btn.sm:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* 列设置弹窗工具行 */
+.cs-tools { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.cs-tools input {
+  flex: 1; min-width: 0; border: 1px solid var(--line-strong); border-radius: 4px;
+  padding: 4px 7px; font-size: 12px;
+}
+.cs-tools .btn.sm { padding: 3px 8px; font-size: 11.5px; }
+.cs-cnt { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag.vmode { background: var(--accent-soft); color: var(--accent); }
 .val-item .ct { color: var(--ink-3); font-size: 10px; font-variant-numeric: tabular-nums; }
 .pop-foot { padding: 6px 8px; display: flex; gap: 5px; background: #fafbfc; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .pop-foot .btn { flex: 1; font-size: 11.5px; padding: 4px 2px; }
@@ -689,7 +792,7 @@ button { cursor: pointer; }
 <body>
 <div class="app" id="app" data-tab="data">
   <header class="topbar">
-    <div class="brand"><span class="dot"></span>抽凭工作台<span class="ver">v1.0</span></div>
+    <div class="brand"><span class="dot"></span>抽凭工作台<span class="ver">v0.7</span></div>
     <nav class="tabs">
       <button data-tab="data" class="active">① 数据与筛选</button>
       <button data-tab="sample">② 抽凭与结果</button>
@@ -1788,7 +1891,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       page: 1, pageSize: 100, sortCol: null, sortDir: 1,
       search: '', sel: new Set(), poolOpen: {}, poolQuery: '',
       draftCond: { col: -1, op: '', v1: '', v2: '', vIn: '' },
-      groupName: '', groupCat: null, addOpen: false,
+      groupName: '', groupCat: null, addOpen: false, addTo: '',
       glibQuery: '', glibCat: '', glibFold: {}
     },
     sm: {
@@ -1923,33 +2026,90 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     return JSON.stringify([l.filters, u.search]);
   }
 
+  /* ---- 条件组合（v0.7）---- */
+  function actConds(list) {
+    return (list || []).filter(function (c) { return c.on !== false; });
+  }
+  /* 一组条件对「一行」判定：AND = 全中，OR = 中其一；空组视为不约束 */
+  function condsHit(row, conds, logic, l) {
+    if (!conds.length) return true;
+    var j;
+    if (logic === 'OR') {
+      for (j = 0; j < conds.length; j++) if (condMatch(row, conds[j], l)) return true;
+      return false;
+    }
+    for (j = 0; j < conds.length; j++) if (!condMatch(row, conds[j], l)) return false;
+    return true;
+  }
+  function rowHasText(row, q) {
+    for (var k = 0; k < row.length; k++) {
+      if (row[k] != null && String(row[k]).toLowerCase().indexOf(q) >= 0) return true;
+    }
+    return false;
+  }
+  /* 当前生效的凭证级组：用户组 + 隐式的行条件组（表头筛选产出的条件在这里仍要收窄范围） */
+  function vgroupsActive(l) {
+    var out = [];
+    (l.filters.vgroups || []).forEach(function (g) {
+      if (g.on === false) return;
+      var cs = actConds(g.conds);
+      if (!cs.length) return;
+      out.push({ id: g.id, name: g.name, logic: g.logic === 'OR' ? 'OR' : 'AND', conds: cs });
+    });
+    var rc = actConds(l.filters.conds);
+    if (rc.length) out.push({ id: '__row__', logic: l.filters.logic === 'OR' ? 'OR' : 'AND', conds: rc, implicit: true });
+    return out;
+  }
+  function filterMode(l) { return l.filters.mode === 'voucher' ? 'voucher' : 'row'; }
+
   function filteredIdx(l) {
     var c = ensureDerived(l);
     var u = lstate(l);
     var sig = fsig(l);
     if (c._fsig === sig && c._fidx) return c._fidx;
-    var conds = (l.filters.conds || []).filter(function (x) { return x.on !== false; });
+    var rows = l.rows, n = rows.length, i;
     var months = l.filters.months || [];
     var q = (u.search || '').trim().toLowerCase();
-    var out = [], i, n = l.rows.length;
-    var rows = l.rows;
-    for (i = 0; i < n; i++) {
-      if (months.length && months.indexOf(c.months[i]) < 0) continue;
-      var ok = true;
-      for (var j = 0; j < conds.length; j++) {
-        if (!condMatch(rows[i], conds[j], l)) { ok = false; break; }
-      }
-      if (!ok) continue;
-      if (q) {
-        var hit = false, row = rows[i];
-        for (var k = 0; k < row.length; k++) {
-          if (row[k] != null && String(row[k]).toLowerCase().indexOf(q) >= 0) { hit = true; break; }
+    var mode = filterMode(l);
+    var out = [], hits = null;
+
+    function monthOk(ri) { return !months.length || months.indexOf(c.months[ri]) >= 0; }
+
+    if (mode === 'voucher') {
+      /* 按凭证：命中后保留该凭证全部行（月份/搜索只用来圈定候选凭证） */
+      var groups = vgroupsActive(l);
+      if (groups.length) hits = new Set();
+      for (var vi = 0; vi < c.voucherList.length; vi++) {
+        var vrows = c.voucherList[vi].rows, keep = [], a, ri;
+        for (a = 0; a < vrows.length; a++) { ri = vrows[a]; if (monthOk(ri)) keep.push(ri); }
+        if (!keep.length) continue;
+        if (q) {
+          var got = false;
+          for (a = 0; a < keep.length; a++) { if (rowHasText(rows[keep[a]], q)) { got = true; break; } }
+          if (!got) continue;
         }
-        if (!hit) continue;
+        var all = true;
+        for (var gi = 0; gi < groups.length; gi++) {
+          var g = groups[gi], found = false;
+          for (a = 0; a < keep.length; a++) {
+            if (condsHit(rows[keep[a]], g.conds, g.logic, l)) { hits.add(keep[a]); found = true; }
+          }
+          if (!found) { all = false; break; }
+        }
+        if (!all) continue;
+        for (a = 0; a < keep.length; a++) out.push(keep[a]);
       }
-      out.push(i);
+    } else {
+      var rconds = actConds(l.filters.conds);
+      var rlogic = l.filters.logic === 'OR' ? 'OR' : 'AND';
+      for (i = 0; i < n; i++) {
+        if (!monthOk(i)) continue;
+        if (!condsHit(rows[i], rconds, rlogic, l)) continue;
+        if (q && !rowHasText(rows[i], q)) continue;
+        out.push(i);
+      }
     }
-    c._fidx = out; c._fsig = sig; c._fv = null;
+    c._fidx = out; c._fsig = sig; c._fv = null; c._vhits = hits;
     return out;
   }
 
@@ -2155,8 +2315,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     return _mc.measureText(String(str == null ? '' : str)).width;
   }
 
-  function colWidths(l, cols, sampleIdx) {
-    if (l._cw && l._cw.n === l.rows.length && l._cw.cols === cols.length) return l._cw.w;
+  /* 自动测宽：表头 + 前 120 行取样；文本列 300px、数值列 150px 封顶（默认不撑开） */
+  function autoWidths(l, cols, sampleIdx) {
+    var key = cols.join(',') + '|' + l.rows.length + '|' + l.types.join(',');
+    if (l._cw && l._cw.k === key) return l._cw.w;
     var widths = [], rows = l.rows;
     var sample = sampleIdx && sampleIdx.length ? sampleIdx.slice(0, 120) : [];
     if (!sample.length) for (var k = 0; k < Math.min(rows.length, 120); k++) sample.push(k);
@@ -2174,8 +2336,31 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       }
       widths.push(Math.round(Math.min(Math.max(w, 58), cap)));
     });
-    l._cw = { n: rows.length, cols: cols.length, w: widths };
+    l._cw = { k: key, w: widths };
     return widths;
+  }
+  /* 生效列宽 = 手动值优先（v0.7 可拖拽），否则自动值 */
+  function colWidths(l, cols, sampleIdx) {
+    var aw = autoWidths(l, cols, sampleIdx);
+    var mw = l.widths || {};
+    return aw.map(function (w, i) {
+      var m = mw[cols[i]];
+      return m ? m : w;
+    });
+  }
+  function autofitWidth(l, ci) {
+    var rows = l.rows, t = l.types[ci], n = rows.length;
+    var w = measureText(l.headers[ci], true) + 60;
+    var cap = 600, step = Math.max(1, Math.floor(n / 500));
+    for (var i = 0; i < n && i < 500 * step; i += step) {
+      var v = rows[i][ci];
+      if (v == null || v === '') continue;
+      var disp = t === 'number' ? C.fmtCell(v, t) : String(v);
+      var tw = measureText(disp.length > 90 ? disp.slice(0, 90) : disp) + 20;
+      if (tw > w) w = tw;
+      if (w >= cap) { w = cap; break; }
+    }
+    return Math.round(Math.min(Math.max(w, 58), cap));
   }
 
   function selBarHTML(sel) {
@@ -2209,6 +2394,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     var cols = visibleCols(l);
     var ps = poolSet(l);
     var sel = u.sel || [];
+    var hidN = (l.hidden || []).length;
+    var vmode = filterMode(l) === 'voucher';
+    var vhits = vmode ? c._vhits : null;
 
     var html = '';
     html += '<div class="toolbar">' +
@@ -2216,15 +2404,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       '<span class="chip">凭证 <b>' + nf(fv.stats.voucherCount) + '</b></span>' +
       ((l.pool || []).length ? '<button class="chip" data-act="goto-pool" style="cursor:pointer">样本 <b>' + nf(l.pool.length) + '</b> 凭证 ›</button>' : '') +
       (total !== l.rows.length ? '<span class="chip warn">总 ' + nf(l.rows.length) + ' 行</span>' : '') +
+      (hidN ? '<button class="chip hide-chip" data-act="show-all-cols" title="点击全部显示">已隐藏 ' + hidN + ' 列 · 全部显示</button>' : '') +
       '<div class="search-box"><input id="searchInput" placeholder="全文搜索：任意列包含…" value="' + esc(u.search) + '">' +
       (u.search ? '<button class="icon-btn clr" data-act="clear-search">×</button>' : '') + '</div>' +
       '<div class="spacer"></div>' +
       '<span id="selActions">' + selBarHTML(sel) + '</span>' +
-      '<button class="btn sm" data-act="col-settings">列设置</button>' +
+      '<button class="btn sm" data-act="col-settings">列设置' + (hidN ? '（' + (l.headers.length - hidN) + '/' + l.headers.length + '）' : '') + '</button>' +
       '</div>';
 
     var widths = colWidths(l, cols, idx);
-    var keyW = (function () {
+    var keyW = l.keyW || (function () {
       var w = measureText('PwC编号', true) + 34;
       for (var q = 0; q < Math.min(30, idx.length); q++) {
         var kw = measureText(c.keys[idx[q]]) + 34;
@@ -2234,19 +2423,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       return Math.round(Math.min(Math.max(w, 130), 300));
     })();
     var totalW = 34 + keyW + widths.reduce(function (a, b) { return a + b; }, 0);
-    html += '<div class="table-wrap" id="tableWrap"><table class="grid" style="table-layout:fixed;width:max(100%,' + totalW + 'px)">' +
-      '<colgroup><col style="width:34px"><col style="width:' + keyW + 'px">' +
-      widths.map(function (w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr>';
+    html += '<div class="table-wrap" id="tableWrap"><table class="grid" data-base="' + totalW + '" style="table-layout:fixed;width:max(100%,' + totalW + 'px)">' +
+      '<colgroup><col style="width:34px"><col id="colKey" style="width:' + keyW + 'px">' +
+      widths.map(function (w, i) { return '<col data-col="' + cols[i] + '" style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr>';
     html += '<th class="c-check"><input type="checkbox" id="checkPage"' + (pageIdx.length && pageIdx.every(function (i) { return sel.indexOf(i) >= 0; }) ? ' checked' : '') + '></th>';
     html += '<th class="c-key" data-thcol="-1"><div class="th-in"><span class="th-name">PwC编号</span>' +
       '<span class="type-dot">键</span>' +
-      '<button class="funnel' + (u.sortCol === -1 ? ' on' : '') + '" data-act="hdr-menu" data-col="-1">▾</button></div></th>';
+      '<button class="funnel' + (u.sortCol === -1 ? ' on' : '') + '" data-act="hdr-menu" data-col="-1">▾</button></div>' +
+      '<i class="col-rs" data-rs="key" title="拖动调整列宽，双击自适应"></i></th>';
     cols.forEach(function (ci) {
       var fc = colFilterCount(l, ci);
       var sorted = u.sortCol === ci ? (u.sortDir > 0 ? ' ↑' : ' ↓') : '';
+      var manual = !!(l.widths && l.widths[ci]);
       html += '<th data-thcol="' + ci + '"><div class="th-in"><span class="th-name" title="' + esc(l.headers[ci]) + '">' + esc(l.headers[ci]) + sorted + '</span>' +
         '<span class="type-dot">' + typeDot(l.types[ci]) + '</span>' +
-        '<button class="funnel' + (fc ? ' on' : '') + '" data-act="hdr-menu" data-col="' + ci + '">▾</button></div></th>';
+        '<button class="funnel' + (fc ? ' on' : '') + '" data-act="hdr-menu" data-col="' + ci + '">▾</button></div>' +
+        '<i class="col-rs' + (manual ? ' manual' : '') + '" data-rs="' + ci + '" title="拖动调整列宽，双击自适应"></i></th>';
     });
     html += '</tr></thead><tbody>';
 
@@ -2258,11 +2450,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       var key = c.keys[ri];
       var inPool = ps.has(key);
       var isSel = sel.indexOf(ri) >= 0;
-      html += '<tr class="' + (isSel ? 'sel ' : '') + (inPool ? 'in-pool' : '') + '" data-row="' + ri + '">';
+      var faint = vhits && !vhits.has(ri);
+      html += '<tr class="' + (isSel ? 'sel ' : '') + (inPool ? 'in-pool' : '') + (faint ? 'v-faint' : '') + '" data-row="' + ri + '">';
       html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + ri + '"' + (isSel ? ' checked' : '') + '></td>';
       html += '<td class="c-key"><div class="key-cell">' +
         (inPool ? '<i class="pool-flag" title="已在抽样集">✓</i>' : '') +
-        '<span title="' + esc(key) + '">' + esc(key) + '</span></div></td>';
+        '<span title="' + esc(key) + '">' + esc(key) + '</span>' +
+        (faint ? '<i class="v-in" title="同一凭证内的其他分录">凭证内</i>' : '') +
+        '</div></td>';
       cols.forEach(function (ci) {
         var v = row[ci];
         var t = l.types[ci];
@@ -2300,6 +2495,114 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   }
 
   /* ============================================================
+   * 列宽拖拽（v0.7）
+   * ============================================================ */
+  var _rsDrag = null;
+
+  function colElOf(table, key) {
+    return key === 'key' ? table.querySelector('#colKey') : table.querySelector('col[data-col="' + key + '"]');
+  }
+  function tableReflow(table) {
+    var sum = 0;
+    Array.prototype.forEach.call(table.querySelectorAll('colgroup col'), function (c2) {
+      sum += parseFloat(c2.style.width) || 0;
+    });
+    table.style.width = 'max(100%,' + Math.round(sum) + 'px)';
+    return Math.round(sum);
+  }
+
+  function beginColResize(e, handle) {
+    var l = active();
+    if (!l) return;
+    var table = handle.closest('table');
+    if (!table) return;
+    var key = handle.getAttribute('data-rs');
+    var colEl = colElOf(table, key);
+    if (!colEl) return;
+    var w0 = Math.round(colEl.getBoundingClientRect().width);
+    var x0 = e.clientX, cur = w0;
+    var tip = document.createElement('div');
+    tip.className = 'col-rs-tip';
+    tip.textContent = w0 + 'px';
+    document.body.appendChild(tip);
+    document.body.classList.add('col-resizing');
+
+    function paint(ev) {
+      tip.style.left = (ev.clientX + 14) + 'px';
+      tip.style.top = Math.max(8, ev.clientY - 26) + 'px';
+      tip.textContent = cur + 'px';
+    }
+    paint(e);
+
+    function move(ev) {
+      cur = Math.round(Math.max(40, Math.min(600, w0 + ev.clientX - x0)));
+      colEl.style.width = cur + 'px';
+      tableReflow(table);
+      paint(ev);
+      ev.preventDefault();
+    }
+    function up() {
+      document.removeEventListener('mousemove', move, true);
+      document.removeEventListener('mouseup', up, true);
+      document.body.classList.remove('col-resizing');
+      tip.remove();
+      _rsDrag = null;
+      if (cur === w0) return;
+      if (cur < 44) {
+        colEl.style.width = w0 + 'px';
+        tableReflow(table);
+        return toast('太窄了。想收起这一列，请用表头的 ▾ → 「隐藏此列」', 'warn');
+      }
+      if (key === 'key') l.keyW = cur;
+      else { if (!l.widths) l.widths = {}; l.widths[key] = cur; }
+      var h = table.querySelector('i.col-rs[data-rs="' + key + '"]');
+      if (h) h.classList.add('manual');
+      saveSoon();
+    }
+    document.addEventListener('mousemove', move, true);
+    document.addEventListener('mouseup', up, true);
+  }
+
+  function installColResize() {
+    document.addEventListener('mousedown', function (e) {
+      var h = e.target.closest ? e.target.closest('i.col-rs') : null;
+      if (!h || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      _rsDrag = { at: Date.now() };
+      beginColResize(e, h);
+    }, true);
+    document.addEventListener('dblclick', function (e) {
+      var h = e.target.closest ? e.target.closest('i.col-rs') : null;
+      if (!h) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var l = active();
+      if (!l) return;
+      var key = h.getAttribute('data-rs');
+      var table = h.closest('table');
+      var colEl = colElOf(table, key);
+      if (!colEl) return;
+      if (key === 'key') {
+        l.keyW = null;
+        render();
+        return toast('PwC编号列宽已还原');
+      }
+      if (l.widths && l.widths[key]) {
+        delete l.widths[key];
+        h.classList.remove('manual');
+        saveSoon(); render();
+        toast('已还原为自动列宽');
+      } else {
+        if (!l.widths) l.widths = {};
+        l.widths[key] = autofitWidth(l, +key);
+        saveSoon(); render();
+        toast('已按内容自适应：' + l.widths[key] + 'px');
+      }
+    }, true);
+  }
+
+  /* ============================================================
    * 渲染：筛选面板
    * ============================================================ */
   function condText(l, c) {
@@ -2312,6 +2615,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   }
 
   function autoGroupName(l) {
+    if (filterMode(l) === 'voucher') {
+      var vs = (l.filters.vgroups || []).filter(function (g) { return g.on !== false && actConds(g.conds).length; });
+      if (!vs.length) return '';
+      return vs.map(function (g) { return vgroupName(l, g); }).join(' + ').slice(0, 40);
+    }
     var cs = (l.filters.conds || []).filter(function (c) { return c.on !== false; });
     if (!cs.length) return '';
     return cs.map(function (c) {
@@ -2320,6 +2628,92 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
       return nm + OPLABEL[c.op] + String(c.v).slice(0, 12);
     }).join(' + ').slice(0, 28);
+  }
+
+  /* ---- 条件存取：target = '' / '__row__' 表示行条件，否则是凭证级组 id ---- */
+  function condsOf(l, target) {
+    if (!target || target === '__row__') {
+      if (!l.filters.conds) l.filters.conds = [];
+      return l.filters.conds;
+    }
+    var g = vgOf(l, target);
+    return g ? g.conds : null;
+  }
+  function vgOf(l, id) {
+    return (l.filters.vgroups || []).filter(function (x) { return x.id === id; })[0] || null;
+  }
+
+  function condRowsHTML(l, conds, target) {
+    return conds.map(function (cd, i) {
+      return '<div class="cond' + (cd.on === false ? ' off' : '') + '">' +
+        '<input class="cbox" type="checkbox" data-act="toggle-cond" data-i="' + i + '" data-g="' + esc(target) + '"' + (cd.on === false ? '' : ' checked') + '>' +
+        '<div class="txt">' + condText(l, cd) + '</div>' +
+        '<button class="del" data-act="del-cond" data-i="' + i + '" data-g="' + esc(target) + '" title="删除">×</button></div>';
+    }).join('');
+  }
+
+  function draftFormHTML(l, target) {
+    var d = S.ui.draftCond;
+    if (d.col == null) d.col = -1;
+    var colOpts = '<option value="-1"' + (d.col === -1 ? ' selected' : '') + '>PwC编号</option>' +
+      l.headers.map(function (h, i) { return '<option value="' + i + '"' + (d.col === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('');
+    var type = d.col === -1 ? 'text' : l.types[d.col];
+    var ops = opsFor(type);
+    if (!d.op || !ops.some(function (o) { return o[0] === d.op; })) d.op = ops[0][0];
+    var opOpts = ops.map(function (o) { return '<option value="' + o[0] + '"' + (d.op === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+    return '<div class="cond-add">' +
+      '<select id="condCol" data-act="draft-col">' + colOpts + '</select>' +
+      '<div class="row2"><select id="condOp" data-act="draft-op" style="flex:1">' + opOpts + '</select></div>' +
+      '<div id="condValWrap">' + condValInputs(type, d) + '</div>' +
+      '<div class="row2"><button class="btn sm" data-act="add-cond" data-t="' + esc(target) + '" style="flex:1">添加</button>' +
+      '<button class="btn sm ghost" data-act="toggle-add" data-t="' + esc(target) + '">收起</button></div></div>';
+  }
+
+  function dimBarHTML(l) {
+    var m = filterMode(l);
+    var tip = m === 'row'
+      ? '按行筛选：每条条件只判当前这一行；命中的行显示在表里，同一凭证的其他行不显示。条件之间按「全部满足 / 任一满足」组合。抽样仍以凭证为单位。'
+      : '按凭证筛选：条件描述的是"这张凭证里要有这样的行"。同一凭证的不同行可以分别满足不同的组；命中后整张凭证的所有行都会显示。组内是"同一行要同时满足"，组与组之间是"都要存在"。';
+    var note = m === 'row'
+      ? '逐行判定：条件命中哪一行，就显示哪一行。'
+      : '凭证内判定：每组是一次"这样的分录要在这张凭证里出现"，组与组必须同时满足。';
+    return '<div class="dim-bar">' +
+      '<div class="seg seg-mode">' +
+      '<button class="' + (m === 'row' ? 'on' : '') + '" data-act="set-mode" data-m="row" title="逐行判定">按行筛选</button>' +
+      '<button class="' + (m === 'voucher' ? 'on' : '') + '" data-act="set-mode" data-m="voucher" title="凭证内判定">按凭证筛选</button>' +
+      '</div>' +
+      '<span class="dim-q" title="' + esc(tip) + '">?</span>' +
+      '</div>' +
+      '<div class="dim-note">' + esc(note) + '</div>';
+  }
+
+  function vgroupHTML(l, g, idx) {
+    var cs = g.conds || [];
+    var open = S.ui.addOpen && S.ui.addTo === g.id;
+    return '<div class="vgrp' + (g.on === false ? ' off' : '') + '">' +
+      '<div class="vgrp-h">' +
+      '<input class="cbox" type="checkbox" data-act="toggle-vg" data-g="' + esc(g.id) + '" title="启用/停用这组"' + (g.on === false ? '' : ' checked') + '>' +
+      '<span class="idx">组 ' + (idx + 1) + '</span>' +
+      '<span class="vgrp-sum">' + esc(vgroupName(l, g)) + '</span>' +
+      '<button class="btn sm ghost" data-act="toggle-vg-logic" data-g="' + esc(g.id) + '" title="组内条件如何组合">' +
+      (g.logic === 'OR' ? '任一满足' : '全部满足') + '</button>' +
+      '<button class="del" data-act="del-vg" data-g="' + esc(g.id) + '" title="删除这组">×</button>' +
+      '</div>' +
+      '<div class="cond-list">' + (cs.length ? condRowsHTML(l, cs, g.id) : '<div class="cond-empty sm">这组还没有条件</div>') + '</div>' +
+      (open ? draftFormHTML(l, g.id) : '<button class="add-toggle sm" data-act="toggle-add" data-t="' + esc(g.id) + '">＋ 条件</button>') +
+      '</div>';
+  }
+
+  function vgroupName(l, g) {
+    var cs = actConds(g.conds);
+    if (!cs.length) return '（空组）';
+    return cs.map(function (c) {
+      var nm = c.col === -1 ? 'PwC编号' : (l.headers[c.col] || '');
+      if (NIL_OPS[c.op]) return nm + OPLABEL[c.op];
+      if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
+      if (c.op === 'in') return nm + '=' + String(c.v).split(/[,，;；]/).slice(0, 2).join('/');
+      return nm + OPLABEL[c.op] + String(c.v).slice(0, 10);
+    }).join(' + ').slice(0, 40);
   }
 
   function renderPanelFilter() {
@@ -2335,38 +2729,38 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     var html = '<div class="panel-head">筛选与筛选组<button class="icon-btn" data-act="reset-filter" title="清空全部筛选">⟲</button></div>';
     html += '<div class="panel-body flexcol">';
 
-    /* ---- 条件卡：条件 + 添加 + 保存条，一体 ---- */
-    html += '<div class="fcard"><div class="fcard-head">当前筛选条件' +
-      '<span class="right"><button class="btn sm ghost" data-act="toggle-logic">' + (l.filters.logic === 'OR' ? '任一满足 ▾' : '全部满足 ▾') + '</button></span></div>';
+    /* ---- 条件卡：维度 + 条件 + 添加 + 保存条，一体 ---- */
+    var mode = filterMode(l);
+    html += '<div class="fcard"><div class="fcard-head">当前筛选条件</div>';
     html += '<div class="fcard-body">';
-    if (!conds.length) {
-      html += '<div class="cond-empty">还没有条件。可点表头的 <b>▾</b> 选择值，或点下方「添加条件」。</div>';
-    } else {
-      html += '<div class="cond-list">' + conds.map(function (cd, i) {
-        return '<div class="cond' + (cd.on === false ? ' off' : '') + '">' +
-          '<input class="cbox" type="checkbox" data-act="toggle-cond" data-i="' + i + '"' + (cd.on === false ? '' : ' checked') + '>' +
-          '<div class="txt">' + condText(l, cd) + '</div>' +
-          '<button class="del" data-act="del-cond" data-i="' + i + '" title="删除">×</button></div>';
-      }).join('') + '</div>';
-    }
+    html += dimBarHTML(l);
 
-    var d = S.ui.draftCond;
-    if (!S.ui.addOpen) {
-      html += '<button class="add-toggle" data-act="toggle-add">＋ 添加条件</button>';
+    if (mode === 'row') {
+      html += '<div class="logic-row"><span class="lbl">条件之间</span>' +
+        '<button class="btn sm ghost" data-act="toggle-logic">' + (l.filters.logic === 'OR' ? '任一满足 ▾' : '全部满足 ▾') + '</button></div>';
+      if (!conds.length) {
+        html += '<div class="cond-empty">还没有条件。可点表头的 <b>▾</b> 选择值，或点下方「添加条件」。</div>';
+      } else {
+        html += '<div class="cond-list">' + condRowsHTML(l, conds, '') + '</div>';
+      }
+      html += (S.ui.addOpen && !S.ui.addTo)
+        ? draftFormHTML(l, '')
+        : '<button class="add-toggle" data-act="toggle-add" data-t="">＋ 添加条件</button>';
     } else {
-      if (d.col == null) d.col = -1;
-      var colOpts = '<option value="-1"' + (d.col === -1 ? ' selected' : '') + '>PwC编号</option>' +
-        l.headers.map(function (h, i) { return '<option value="' + i + '"' + (d.col === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('');
-      var type = d.col === -1 ? 'text' : l.types[d.col];
-      var ops = opsFor(type);
-      if (!d.op) d.op = ops[0][0];
-      var opOpts = ops.map(function (o) { return '<option value="' + o[0] + '"' + (d.op === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
-      html += '<div class="cond-add">' +
-        '<select id="condCol" data-act="draft-col">' + colOpts + '</select>' +
-        '<div class="row2"><select id="condOp" data-act="draft-op" style="flex:1">' + opOpts + '</select></div>' +
-        '<div id="condValWrap">' + condValInputs(type, d) + '</div>' +
-        '<div class="row2"><button class="btn sm" data-act="add-cond" style="flex:1">添加</button>' +
-        '<button class="btn sm ghost" data-act="toggle-add">收起</button></div></div>';
+      var vgs = l.filters.vgroups || (l.filters.vgroups = []);
+      if (!vgs.length && !conds.length) {
+        html += '<div class="cond-empty">还没有组。一张凭证要"同时具备"几种分录，就加几组。<br>' +
+          '如 组 1 = 借方科目含「应收账款」；组 2 = 贷方科目含「主营业务收入」。</div>';
+      }
+      vgs.forEach(function (g, gi) { html += vgroupHTML(l, g, gi); });
+      if (conds.length) {
+        html += '<div class="vgrp implicit"><div class="vgrp-h">' +
+          '<span class="idx">行条件</span>' +
+          '<span class="vgrp-sum">来自表头筛选；凭证里要有一行同时满足</span>' +
+          '<button class="btn sm ghost" data-act="toggle-logic" title="这些条件如何组合">' + (l.filters.logic === 'OR' ? '任一满足' : '全部满足') + '</button></div>' +
+          '<div class="cond-list">' + condRowsHTML(l, conds, '__row__') + '</div></div>';
+      }
+      html += '<button class="add-toggle" data-act="add-vg">＋ 添加组</button>';
     }
     html += '</div>';
 
@@ -2388,14 +2782,17 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
 
     /* 命中 */
     var pct = l.rows.length ? (fv.stats.rowCount / l.rows.length * 100) : 0;
-    html += '<div class="hit-box" style="margin-top:9px;flex:0 0 auto"><span>命中 <b>' + nf(fv.stats.rowCount) + '</b> 行 · <b>' + nf(fv.stats.voucherCount) + '</b> 凭证</span>' +
+    var hitTxt = mode === 'voucher'
+      ? '命中 <b>' + nf(fv.stats.voucherCount) + '</b> 个凭证 · <b>' + nf(fv.stats.rowCount) + '</b> 行'
+      : '命中 <b>' + nf(fv.stats.rowCount) + '</b> 行 · <b>' + nf(fv.stats.voucherCount) + '</b> 凭证';
+    html += '<div class="hit-box" style="margin-top:9px;flex:0 0 auto"><span>' + hitTxt + '</span>' +
       '<span style="font-size:11.5px;opacity:.8">' + pct.toFixed(1) + '%</span></div>';
 
     /* 筛选组库：占下半屏，自己滚 */
     var q = (S.ui.glibQuery || '').toLowerCase();
     var list = glib.groups.filter(function (g) {
       if (!q) return true;
-      var hay = (g.name + ' ' + (g.cat || '') + ' ' + (g.conds || []).map(function (n) { return n.colName; }).join(' ')).toLowerCase();
+      var hay = (g.name + ' ' + (g.cat || '') + ' ' + glibDesc(g)).toLowerCase();
       return hay.indexOf(q) >= 0;
     });
     var byCat = {};
@@ -2426,11 +2823,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
           '<span class="right">' + (c2 ? '<button class="icon-btn" data-act="del-cat" data-c="' + esc(c2) + '" title="删除分组（组会移到未分组）">×</button>' : '') + '</span></div>';
         if (fold) return;
         arr.forEach(function (g) {
-          var desc = (g.conds || []).map(function (n) { return n.colName ? n.colName + ' ' + (OPLABEL[n.op] || n.op) + (NIL_OPS[n.op] ? '' : ' ' + n.v) : 'PwC编号 ' + (OPLABEL[n.op] || n.op) + (NIL_OPS[n.op] ? '' : ' ' + n.v); }).join('；');
-          var missN = (g.conds || []).filter(function (n) { return n.colName && l.headers.indexOf(n.colName) < 0; }).length;
+          var desc = glibDesc(g);
+          var missN = glibMiss(g, l);
           html += '<div class="gi"><div class="gi-t"><span class="nm" title="' + esc(g.name) + '">' + esc(g.name) + '</span>' +
             (missN ? '<span class="tag warn" title="当前清单没有这些列，应用时会被跳过">缺 ' + missN + ' 列</span>' : '') +
-            (g.logic === 'OR' ? '<span class="tag">OR</span>' : '') +
+            (g.mode === 'voucher' ? '<span class="tag vmode">按凭证</span>' : (g.logic === 'OR' ? '<span class="tag">OR</span>' : '')) +
             '<button class="btn sm ghost" data-act="apply-group" data-id="' + g.id + '" title="应用这组条件">应用</button>' +
             '<button class="icon-btn" data-act="del-group" data-id="' + g.id + '" title="删除">×</button></div>' +
             '<div class="gi-d">' + esc(desc.slice(0, 78)) + '</div></div>';
@@ -2449,6 +2846,30 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (NIL_OPS[c.op]) return nm + OPLABEL[c.op];
     if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
     return nm + ' ' + (OPLABEL[c.op] || c.op) + ' ' + c.v;
+  }
+
+  /* 库里存的是列名（没有下标），摘要用这份 */
+  function condNamedText(n) {
+    var nm = n.colName || 'PwC编号';
+    if (NIL_OPS[n.op]) return nm + OPLABEL[n.op];
+    if (n.op === 'between') return nm + ' ' + n.v + '~' + n.v2;
+    return nm + ' ' + (OPLABEL[n.op] || n.op) + ' ' + n.v;
+  }
+  function glibDesc(g) {
+    var parts = [];
+    (g.conds || []).forEach(function (n) { parts.push(condNamedText(n)); });
+    (g.vgroups || []).forEach(function (vg) {
+      var inner = (vg.conds || []).map(condNamedText).join(vg.logic === 'OR' ? ' 或 ' : ' 且 ');
+      parts.push('凭证内存在「' + (inner || '空') + '」');
+    });
+    return parts.join('；');
+  }
+  function glibMiss(g, l) {
+    var n = 0;
+    function chk(x) { if (x.colName && l.headers.indexOf(x.colName) < 0) n++; }
+    (g.conds || []).forEach(chk);
+    (g.vgroups || []).forEach(function (vg) { (vg.conds || []).forEach(chk); });
+    return n;
   }
 
   /* ---- 筛选组：条件按列名存取，跨清单可用 ---- */
@@ -2472,6 +2893,40 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       out.push({ col: ci, op: n.op, v: n.v, v2: n.v2, on: n.on !== false });
     });
     return { conds: out, miss: miss };
+  }
+
+  /* ---- 凭证级组：同样按列名存取（v0.7）---- */
+  function vgroupsNamed(l) {
+    return (l.filters.vgroups || []).map(function (g) {
+      return {
+        name: g.name || '', on: g.on !== false, logic: g.logic === 'OR' ? 'OR' : 'AND',
+        conds: (g.conds || []).map(function (cd) {
+          return {
+            colName: cd.col === -1 ? '' : (l.headers[cd.col] || ''),
+            op: cd.op, v: cd.v, v2: cd.v2, on: cd.on !== false
+          };
+        })
+      };
+    });
+  }
+  function vgroupsApply(l, named) {
+    var out = [], miss = [];
+    (named || []).forEach(function (g) {
+      var cs = [];
+      (g.conds || []).forEach(function (n) {
+        var ci = -1;
+        if (n.colName) {
+          ci = l.headers.indexOf(n.colName);
+          if (ci < 0) { miss.push(n.colName); return; }
+        }
+        cs.push({ col: ci, op: n.op, v: n.v, v2: n.v2, on: n.on !== false });
+      });
+      out.push({
+        id: uid(), name: g.name || '', on: g.on !== false,
+        logic: g.logic === 'OR' ? 'OR' : 'AND', conds: cs
+      });
+    });
+    return { groups: out, miss: miss };
   }
 
   function condValInputs(type, d) {
@@ -2869,20 +3324,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
 
     // 统计当前(其他条件过滤后)的值分布
     var baseIdx = filteredIdx(l);
-    var counts = {}, maxShow = 400, total = 0;
+    var counts = {}, maxShow = 400;
     for (var i = 0; i < baseIdx.length; i++) {
       var ri = baseIdx[i];
       var v = ci === -1 ? l._c.keys[ri] : l.rows[ri][ci];
       var s = (v == null ? '' : String(v));
       if (s === '') s = '(空白)';
       counts[s] = (counts[s] || 0) + 1;
-      total++;
     }
     var keys = Object.keys(counts).sort(function (a, b) {
       if (type === 'number') return Number(a) - Number(b);
       return a.localeCompare(b, 'zh-CN');
     });
-    var shown = keys.slice(0, maxShow);
+    var hidN = (l.hidden || []).length;
+
+    /* 勾选状态记在内存里：搜索过滤不丢（v0.7） */
+    var picked = {};
+    if (selectedVals) selectedVals.forEach(function (k) { if (k !== '') picked[k] = 1; });
 
     var pop = document.createElement('div');
     pop.className = 'popover';
@@ -2891,12 +3349,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       '<div class="pop-sec"><div class="lbl">排序</div><div class="sort-btns">' +
       '<button class="btn" data-hm="sort-asc">升序 ↑</button><button class="btn" data-hm="sort-desc">降序 ↓</button>' +
       '<button class="btn" data-hm="sort-clear">清除</button></div></div>' +
-      '<div class="pop-sec"><div class="lbl">按值筛选</div>' +
+      '<div class="pop-sec"><div class="lbl">按值筛选<span class="sel-cnt" id="hmCnt"></span></div>' +
       '<input class="val-search" id="hmSearch" placeholder="搜索值…">' +
-      '<div class="val-list" id="hmList">' + shown.map(function (k) {
-        return '<label class="val-item"><input type="checkbox" value="' + esc(k) + '"' + (selectedVals && selectedVals.indexOf(k) >= 0 ? ' checked' : '') + '>' +
-          '<span class="nm" title="' + esc(k) + '">' + esc(k) + '</span><span class="ct">' + nf(counts[k]) + '</span></label>';
-      }).join('') + '</div>' +
+      '<div class="val-tools">' +
+      '<label class="allbox"><input type="checkbox" id="hmAll"><span>全选</span></label>' +
+      '<button class="btn sm ghost" data-hm="none">全不选</button>' +
+      '<button class="btn sm ghost" data-hm="inv">反选</button>' +
+      '</div>' +
+      '<div class="val-list" id="hmList"></div>' +
       (keys.length > maxShow ? '<div style="font-size:10.5px;color:#9aa3ae;margin-top:3px">仅显示前 ' + maxShow + ' 个值，可用搜索定位</div>' : '') +
       '</div>' +
       '<div class="pop-sec"><div class="lbl">按条件筛选</div>' +
@@ -2904,6 +3364,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       opsFor(type).map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>' +
       '<input id="hmVal" placeholder="值" style="flex:1;width:70px;border:1px solid #cfd4dc;border-radius:4px;padding:3px 5px;font-size:11.5px"></div>' +
       '</div>' +
+      '<div class="pop-sec"><div class="lbl">列</div><div class="col-acts">' +
+      (ci === -1 ? '' : '<button class="btn sm ghost" data-hm="hide">隐藏此列</button>') +
+      '<button class="btn sm ghost" data-hm="settings">列设置…</button>' +
+      (hidN ? '<button class="btn sm ghost" data-hm="showall">显示全部列</button>' : '') +
+      '</div></div>' +
       '<div class="pop-foot"><button class="btn" data-hm="clear">清除本列</button><button class="btn primary" data-hm="apply">应用</button></div>';
 
     document.body.appendChild(pop);
@@ -2915,39 +3380,82 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     pop.style.left = Math.max(8, left) + 'px';
     pop.style.top = top + 'px';
 
-    // 搜索过滤
+    /* ---- 值列表：渲染 / 全选同步 ---- */
+    var listEl = $('#hmList', pop);
     var searchEl = $('#hmSearch', pop);
-    searchEl.addEventListener('input', function () {
-      var q = searchEl.value.trim().toLowerCase();
-      var list = $('#hmList', pop);
-      var ks = keys.filter(function (k) { return !q || k.toLowerCase().indexOf(q) >= 0; }).slice(0, maxShow);
-      list.innerHTML = ks.map(function (k) {
-        return '<label class="val-item"><input type="checkbox" value="' + esc(k) + '">' +
+    var allEl = $('#hmAll', pop);
+    var cntEl = $('#hmCnt', pop);
+
+    function curKeys() {
+      var q2 = searchEl.value.trim().toLowerCase();
+      return keys.filter(function (k) { return !q2 || k.toLowerCase().indexOf(q2) >= 0; }).slice(0, maxShow);
+    }
+    function syncTools() {
+      var ks = curKeys();
+      var n = 0;
+      for (var x = 0; x < ks.length; x++) if (picked[ks[x]]) n++;
+      allEl.checked = ks.length > 0 && n === ks.length;
+      allEl.indeterminate = n > 0 && n < ks.length;
+      cntEl.textContent = '已选 ' + Object.keys(picked).length + ' / ' + keys.length;
+    }
+    function renderList() {
+      var ks = curKeys();
+      listEl.innerHTML = ks.length ? ks.map(function (k) {
+        return '<label class="val-item"><input type="checkbox" value="' + esc(k) + '"' + (picked[k] ? ' checked' : '') + '>' +
           '<span class="nm" title="' + esc(k) + '">' + esc(k) + '</span><span class="ct">' + nf(counts[k]) + '</span></label>';
-      }).join('');
+      }).join('') : '<div class="val-empty">没有匹配的值</div>';
+      syncTools();
+    }
+    renderList();
+
+    listEl.addEventListener('change', function (e) {
+      var cb = e.target;
+      if (!cb || cb.type !== 'checkbox') return;
+      if (cb.checked) picked[cb.value] = 1; else delete picked[cb.value];
+      syncTools();
+    });
+    searchEl.addEventListener('input', renderList);
+    allEl.addEventListener('change', function () {
+      var ks = curKeys();
+      if (allEl.checked) ks.forEach(function (k) { picked[k] = 1; });
+      else ks.forEach(function (k) { delete picked[k]; });
+      renderList();
     });
 
     pop.addEventListener('click', function (e) {
       var b = e.target.closest('[data-hm]');
       if (!b) return;
       var act = b.getAttribute('data-hm');
+
+      if (act === 'none' || act === 'inv') {
+        var ks2 = curKeys();
+        ks2.forEach(function (k) {
+          if (act === 'none') delete picked[k];
+          else if (picked[k]) delete picked[k]; else picked[k] = 1;
+        });
+        renderList(); return;
+      }
+      if (act === 'hide') { hideColumn(l, ci); closePopover(); return; }
+      if (act === 'settings') { closePopover(); openColumnSettings(); return; }
+      if (act === 'showall') { l.hidden = []; closePopover(); render(); saveSoon(); return; }
+
       if (act === 'sort-asc' || act === 'sort-desc' || act === 'sort-clear') {
         u.sortCol = act === 'sort-clear' ? null : ci;
         u.sortDir = act === 'sort-desc' ? -1 : 1;
         u.page = 1; closePopover(); render(); saveSoon(); return;
       }
       if (act === 'clear') {
-        l.filters.conds = l.filters.conds.filter(function (c) { return c.col !== ci; });
+        l.filters.conds = (l.filters.conds || []).filter(function (c) { return c.col !== ci; });
         u.page = 1; closePopover(); render(); saveSoon(); return;
       }
       if (act === 'apply') {
         var op = $('#hmOp', pop).value;
         var raw = $('#hmVal', pop).value;
-        var boxes = $$('#hmList input[type=checkbox]', pop).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+        var vals = Object.keys(picked);
         // 移除本列旧条件
-        l.filters.conds = l.filters.conds.filter(function (c) { return c.col !== ci; });
-        if (boxes.length) {
-          var realVals = boxes.map(function (v) { return v === '(空白)' ? '' : v; });
+        l.filters.conds = (l.filters.conds || []).filter(function (c) { return c.col !== ci; });
+        if (vals.length) {
+          var realVals = vals.map(function (v) { return v === '(空白)' ? '' : v; });
           l.filters.conds.push({ col: ci, colName: name, op: 'in', v: realVals.join(','), on: true });
         }
         if (raw !== '' && op) {
@@ -2962,6 +3470,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         closePopover(); render(); saveSoon();
       }
     });
+  }
+
+  /* 隐藏列（v0.7） */
+  function hideColumn(l, ci) {
+    if (ci === -1) return;
+    if (!l.hidden) l.hidden = [];
+    if (l.hidden.indexOf(ci) < 0) l.hidden.push(ci);
+    lstate(l).page = 1;
+    render(); saveSoon();
   }
 
   document.addEventListener('click', function (e) {
@@ -3552,30 +4069,74 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (!l) return;
     var hid = l.hidden || [];
     var ov = modal({
-      title: '列设置', sub: '勾选要显示的列',
-      width: 520,
-      body: '<div class="col-picker" style="max-height:420px">' + l.headers.map(function (h, i) {
-        return '<label class="col-pick' + (hid.indexOf(i) < 0 ? ' on' : '') + '"><input type="checkbox" data-cs="' + i + '"' + (hid.indexOf(i) < 0 ? ' checked' : '') + '>' +
-          '<span class="nm">' + esc(h) + '</span><span class="ty">' + typeName2(l.types[i]) + '</span></label>';
-      }).join('') + '</div>' +
+      title: '列设置', sub: '勾选要显示的列 · 隐藏只影响显示，不影响筛选与导出',
+      width: 560,
+      body: '<div class="cs-tools">' +
+        '<input id="csQ" placeholder="搜索列名…">' +
+        '<button class="btn sm ghost" id="csPickAll">全选</button>' +
+        '<button class="btn sm ghost" id="csPickNone">全不选</button>' +
+        '<span class="cs-cnt" id="csCnt"></span>' +
+        '</div>' +
+        '<div class="col-picker" id="csList" style="max-height:400px">' + l.headers.map(function (h, i) {
+          return '<label class="col-pick' + (hid.indexOf(i) < 0 ? ' on' : '') + '" data-h="' + esc(String(h).toLowerCase()) + '"><input type="checkbox" data-cs="' + i + '"' + (hid.indexOf(i) < 0 ? ' checked' : '') + '>' +
+            '<span class="nm">' + esc(h) + '</span><span class="ty">' + typeName2(l.types[i]) + '</span></label>';
+        }).join('') + '</div>' +
         '<div class="form-row" style="margin-top:12px"><label>列类型修正（影响筛选下拉与数字对齐）</label>' +
         '<div style="display:flex;gap:6px"><select id="csCol" style="flex:1">' + l.headers.map(function (h, i) { return '<option value="' + i + '">' + esc(h) + '</option>'; }).join('') + '</select>' +
         '<select id="csType" style="width:110px"><option value="text">文本</option><option value="number">数值</option><option value="date">日期</option></select>' +
         '<button class="btn" id="csApply">应用</button></div></div>',
       footer: '<div class="spacer"></div><button class="btn" data-close>关闭</button><button class="btn primary" id="csAll">全部显示</button>'
     });
+
+    function syncCount() {
+      var shown = l.headers.length - (l.hidden || []).length;
+      var el = $('#csCnt', ov);
+      if (el) el.textContent = '显示 ' + shown + ' / ' + l.headers.length;
+    }
+    syncCount();
+
     ov.addEventListener('change', function (e) {
       var t = e.target;
       if (t.dataset.cs == null) return;
       var i = +t.dataset.cs;
       l.hidden = (l.hidden || []).filter(function (x) { return x !== i; });
       if (!t.checked) l.hidden.push(i);
+      var lab = t.closest('.col-pick');
+      if (lab) lab.classList.toggle('on', t.checked);
+      syncCount();
       saveSoon(); renderSoon();
     });
+
+    var qEl = $('#csQ', ov);
+    qEl.addEventListener('input', function () {
+      var q = qEl.value.trim().toLowerCase();
+      $$('#csList .col-pick', ov).forEach(function (lab) {
+        lab.style.display = (!q || lab.getAttribute('data-h').indexOf(q) >= 0) ? '' : 'none';
+      });
+    });
+
+    function pickVisible(on) {
+      $$('#csList .col-pick', ov).forEach(function (lab) {
+        if (lab.style.display === 'none') return;
+        var cb = $('input', lab);
+        if (!cb || cb.checked === on) return;
+        cb.checked = on;
+        var i = +cb.dataset.cs;
+        l.hidden = (l.hidden || []).filter(function (x) { return x !== i; });
+        if (!on) l.hidden.push(i);
+        lab.classList.toggle('on', on);
+      });
+      syncCount();
+      saveSoon(); renderSoon();
+    }
+    $('#csPickAll', ov).addEventListener('click', function () { pickVisible(true); });
+    $('#csPickNone', ov).addEventListener('click', function () { pickVisible(false); });
+
     $('#csAll', ov).addEventListener('click', function () { l.hidden = []; saveSoon(); renderSoon(); ov.remove(); });
     $('#csApply', ov).addEventListener('click', function () {
       var i = +$('#csCol', ov).value;
       l.types[i] = $('#csType', ov).value;
+      l._cw = null;
       rebuildDerived(l);
       saveSoon(); render(); toast('列类型已更新', 'ok');
     });
@@ -3790,17 +4351,73 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     return s + (opt.length ? '（' + opt.join('、') + '）' : '');
   }
 
+  /* ---- 条件文字（v0.7 按附录 G：写给人看的句子）---- */
+  function condColName(l, c) {
+    return c.col === -1 ? 'PwC编号' : (l.headers[c.col] || c.colName || '');
+  }
+  function isDirCol(l, c) {
+    var nm = condColName(l, c);
+    return /^借方/.test(nm) || /^贷方/.test(nm);
+  }
+  function isDirOp(op) { return op === 'gt' || op === 'gte' || op === 'ne' || op === 'nempty'; }
+
+  function plainCond(l, c) {
+    var nm = condColName(l, c);
+    switch (c.op) {
+      case 'contains': return nm + '包含「' + c.v + '」';
+      case 'ncontains': return nm + '不包含「' + c.v + '」';
+      case 'eq': return nm + '等于「' + c.v + '」';
+      case 'ne': return nm + '不等于「' + c.v + '」';
+      case 'starts': return nm + '开头是「' + c.v + '」';
+      case 'ends': return nm + '结尾是「' + c.v + '」';
+      case 'in': return nm + '在列表中「' + String(c.v == null ? '' : c.v).split(/[,，;；]/).filter(function (x) { return x !== ''; }).join('、') + '」';
+      case 'empty': return nm + '为空';
+      case 'nempty': return nm + '不为空';
+      case 'between': return nm + '介于「' + c.v + ' ~ ' + c.v2 + '」';
+      default: return nm + ' ' + (OPLABEL[c.op] || c.op) + '「' + c.v + '」';
+    }
+  }
+
+  /* 一组条件读成一句话：方向条件（借方>0 / 贷方不为空）改写成「借方科目包含…」 */
+  function groupSentence(l, conds, logic) {
+    var dir = '';
+    conds.forEach(function (c) {
+      if (!isDirCol(l, c) || !isDirOp(c.op)) return;
+      var d = /^借方/.test(condColName(l, c)) ? '借' : '贷';
+      dir = dir ? (dir === d ? d : '-') : d;
+    });
+    if (dir === '-') dir = '';
+    var parts = [];
+    conds.forEach(function (c) {
+      if (dir && isDirCol(l, c) && isDirOp(c.op)) return;           // 被方向吸收
+      if (dir && isDirCol(l, c)) return;                             // 同组的其余借/贷列条件也不重复出现
+      if (dir && /科目/.test(condColName(l, c)) && c.op === 'contains') {
+        parts.push(dir + '方科目包含「' + c.v + '」');
+        return;
+      }
+      parts.push(plainCond(l, c));
+    });
+    return parts.join(logic === 'OR' ? '，或' : '，且');
+  }
+
   function filterDesc(l) {
     var parts = [];
-    (l.filters.conds || []).filter(function (c) { return c.on !== false; }).forEach(function (c) {
-      var nm = c.col === -1 ? 'PwC编号' : l.headers[c.col];
-      if (NIL_OPS[c.op]) parts.push(nm + ' ' + OPLABEL[c.op]);
-      else if (c.op === 'between') parts.push(nm + ' 介于 ' + c.v + ' ~ ' + c.v2);
-      else parts.push(nm + ' ' + (OPLABEL[c.op] || c.op) + ' ' + c.v);
-    });
+    if (filterMode(l) === 'voucher') {
+      var gs = vgroupsActive(l);
+      var sents = gs.map(function (g) { return groupSentence(l, g.conds, g.logic); }).filter(function (x) { return !!x; });
+      if (sents.length) {
+        var marks = '①②③④⑤⑥⑦⑧⑨';
+        parts.push('凭证内同时存在：' + sents.map(function (t, i) {
+          return (marks.charAt(i) || '(' + (i + 1) + ')') + ' ' + t;
+        }).join('；'));
+      }
+    } else {
+      var cs = actConds(l.filters.conds);
+      if (cs.length) parts.push(groupSentence(l, cs, l.filters.logic));
+    }
     if ((l.filters.months || []).length) parts.push('月份 ∈ ' + l.filters.months.map(C.monthShort).join('、'));
     if (l.ui && l.ui.search) parts.push('全文包含「' + l.ui.search + '」');
-    return parts.join(' 且 ');
+    return parts.join('；');
   }
 
   function download(u8, filename) {
@@ -3948,6 +4565,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
 
       case 'col-settings': openColumnSettings(); break;
 
+      case 'show-all-cols':
+        l.hidden = []; render(); saveSoon(); break;
+
       case 'row-check': {
         var ri = +t.getAttribute('data-row');
         var u = lstate(l);
@@ -4008,24 +4628,74 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       case 'month-all':
         l.filters.months = []; render(); saveSoon(); break;
 
+      case 'set-mode': {
+        var mm = t.getAttribute('data-m') === 'voucher' ? 'voucher' : 'row';
+        if (filterMode(l) === mm) break;
+        l.filters.mode = mm;
+        S.ui.addOpen = false; S.ui.addTo = '';
+        S.ui.draftCond = { col: -1, op: '', v1: '', v2: '', vIn: '' };
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'add-vg': {
+        if (!l.filters.vgroups) l.filters.vgroups = [];
+        var ng = { id: uid(), name: '', on: true, logic: 'AND', conds: [] };
+        l.filters.vgroups.push(ng);
+        S.ui.addOpen = true; S.ui.addTo = ng.id;
+        renderPanelFilter(); break;
+      }
+
+      case 'toggle-vg': {
+        var g1 = vgOf(l, t.getAttribute('data-g'));
+        if (!g1) return;
+        g1.on = t.checked;
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'toggle-vg-logic': {
+        var g2 = vgOf(l, t.getAttribute('data-g'));
+        if (!g2) return;
+        g2.logic = g2.logic === 'OR' ? 'AND' : 'OR';
+        render(); saveSoon(); break;
+      }
+
+      case 'del-vg': {
+        var gid = t.getAttribute('data-g');
+        l.filters.vgroups = (l.filters.vgroups || []).filter(function (x) { return x.id !== gid; });
+        if (S.ui.addTo === gid) { S.ui.addOpen = false; S.ui.addTo = ''; }
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
       case 'toggle-logic':
         l.filters.logic = l.filters.logic === 'OR' ? 'AND' : 'OR';
+        lstate(l).page = 1;
         render(); saveSoon(); break;
 
       case 'toggle-cond': {
-        var i3 = +t.getAttribute('data-i');
-        l.filters.conds[i3].on = t.checked;
+        var arr3 = condsOf(l, t.getAttribute('data-g'));
+        if (!arr3) return;
+        var cd3 = arr3[+t.getAttribute('data-i')];
+        if (!cd3) return;
+        cd3.on = t.checked;
+        lstate(l).page = 1;
         render(); saveSoon(); break;
       }
 
       case 'del-cond': {
-        var i4 = +t.getAttribute('data-i');
-        l.filters.conds.splice(i4, 1);
+        var arr4 = condsOf(l, t.getAttribute('data-g'));
+        if (!arr4) return;
+        arr4.splice(+t.getAttribute('data-i'), 1);
         lstate(l).page = 1;
         render(); saveSoon(); break;
       }
 
       case 'add-cond': {
+        var target = t.getAttribute('data-t') || '';
+        var arr5 = condsOf(l, target);
+        if (!arr5) return;
         var d = S.ui.draftCond;
         var col = d.col == null ? -1 : d.col;
         var op = d.op;
@@ -4044,33 +4714,45 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
             cond.v = d.v1;
           }
         }
-        l.filters.conds.push(cond);
+        arr5.push(cond);
         S.ui.draftCond = { col: -1, op: '', v1: '', v2: '', vIn: '' };
         lstate(l).page = 1;
         render(); saveSoon(); break;
       }
 
       case 'reset-filter':
-        l.filters = { logic: 'AND', conds: [], months: [] };
+        l.filters.conds = [];
+        l.filters.vgroups = [];
+        l.filters.months = [];
+        l.filters.logic = 'AND';
+        S.ui.addOpen = false; S.ui.addTo = '';
         lstate(l).search = ''; lstate(l).page = 1;
         render(); saveSoon(); break;
 
-      case 'toggle-add':
-        S.ui.addOpen = !S.ui.addOpen;
+      case 'toggle-add': {
+        var tg = t.getAttribute('data-t') || '';
+        if (S.ui.addOpen && (S.ui.addTo || '') === tg) { S.ui.addOpen = false; S.ui.addTo = ''; }
+        else { S.ui.addOpen = true; S.ui.addTo = tg; }
         renderPanelFilter(); break;
+      }
 
       case 'save-group': {
         var nm = (S.ui.groupName || '').trim() || autoGroupName(l);
         if (!nm) return toast('请填写筛选组名称', 'warn');
         var named = condsNamed(l);
-        if (!named.length) return toast('当前没有筛选条件', 'warn');
+        var namedV = vgroupsNamed(l);
+        if (!named.length && !namedV.length) return toast('当前没有筛选条件', 'warn');
         var cat = S.ui.groupCat === null ? (S.glib.cats[0] || '') : S.ui.groupCat;
         if (cat === '__new__') cat = '';
         if (cat && S.glib.cats.indexOf(cat) < 0) S.glib.cats.push(cat);
         var dup = S.glib.groups.filter(function (x) { return x.name === nm && (x.cat || '') === cat; })[0];
         if (dup) S.glib.groups = S.glib.groups.filter(function (x) { return x !== dup; });
-        S.glib.groups.unshift({ id: uid(), name: nm, cat: cat, conds: named, logic: l.filters.logic, at: Date.now(), src: l.name });
-        S.ui.groupName = ''; S.ui.addOpen = false;
+        S.glib.groups.unshift({
+          id: uid(), name: nm, cat: cat, mode: filterMode(l),
+          conds: named, vgroups: namedV,
+          logic: l.filters.logic, at: Date.now(), src: l.name
+        });
+        S.ui.groupName = ''; S.ui.addOpen = false; S.ui.addTo = '';
         render(); saveSoon();
         toast('已保存「' + (cat ? cat + ' / ' : '') + nm + '」，所有清单可用', 'ok');
         break;
@@ -4080,13 +4762,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         var gg = S.glib.groups.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0];
         if (!gg) return;
         var ap = condsApply(l, gg.conds || []);
+        var av = vgroupsApply(l, gg.vgroups || []);
+        l.filters.mode = gg.mode === 'voucher' ? 'voucher' : 'row';
         l.filters.conds = ap.conds;
+        l.filters.vgroups = av.groups;
         l.filters.logic = gg.logic || 'AND';
         l.filters.months = [];
+        S.ui.addOpen = false; S.ui.addTo = '';
         lstate(l).page = 1;
         render(); saveSoon();
-        toast('已应用「' + gg.name + '」' + (ap.conds.length ? ' · ' + ap.conds.length + ' 条条件' : '') +
-          (ap.miss.length ? '（当前清单缺列：' + ap.miss.join('、') + '，已跳过）' : ''), ap.miss.length ? 'warn' : 'ok');
+        var missAll = ap.miss.concat(av.miss);
+        toast('已应用「' + gg.name + '」' + (l.filters.mode === 'voucher' ? '（按凭证）' : '') +
+          ' · ' + (ap.conds.length + av.groups.reduce(function (a, x) { return a + x.conds.length; }, 0)) + ' 条条件' +
+          (missAll.length ? '（当前清单缺列：' + missAll.join('、') + '，已跳过）' : ''), missAll.length ? 'warn' : 'ok');
         break;
       }
 
@@ -4353,9 +5041,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       var og = S.glib.groups.filter(function (x) { return x.id === ogid; })[0];
       if (!og) return;
       var namedNow = condsNamed(l);
-      if (!namedNow.length) { toast('当前没有筛选条件', 'warn'); return; }
-      confirm2('覆盖筛选组', '用当前 ' + namedNow.length + ' 条条件覆盖「' + (og.cat ? og.cat + ' / ' : '') + og.name + '」？', function () {
-        og.conds = namedNow; og.logic = l.filters.logic; og.at = Date.now(); og.src = l.name;
+      var namedVNow = vgroupsNamed(l);
+      if (!namedNow.length && !namedVNow.length) { toast('当前没有筛选条件', 'warn'); return; }
+      var cnt = namedNow.length + namedVNow.reduce(function (a, x) { return a + x.conds.length; }, 0);
+      confirm2('覆盖筛选组', '用当前 ' + cnt + ' 条条件覆盖「' + (og.cat ? og.cat + ' / ' : '') + og.name + '」？', function () {
+        og.conds = namedNow; og.vgroups = namedVNow; og.mode = filterMode(l);
+        og.logic = l.filters.logic; og.at = Date.now(); og.src = l.name;
         render(); saveSoon();
         toast('已覆盖「' + og.name + '」', 'ok');
       });
@@ -4390,6 +5081,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
 
   // 首屏
   async function boot() {
+    installColResize();
     try {
       var data = await DB.get('meta');
       if (!data || !data.length) data = await DB.get('lists');   // 兼容旧版本
@@ -4401,6 +5093,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         S.lists.forEach(function (x) {
           x._poolSet = null;
           if (!x.filters) x.filters = { logic: 'AND', conds: [], months: [] };
+          if (!x.filters.mode) x.filters.mode = 'row';
+          if (!x.filters.vgroups) x.filters.vgroups = [];
+          if (!x.widths) x.widths = {};
+          if (!x.hidden) x.hidden = [];
           if (!x.pool) x.pool = [];
           if (!x.batches) x.batches = [];
           if (!x.groups) x.groups = [];
@@ -4451,7 +5147,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   if (document.readyState !== 'loading') bootOnce();
 
   // 暴露给调试
-  window.__WB = { S: S, render: render, rebuildDerived: rebuildDerived, handleFile: handleFile, exportSamples: exportSamples, drawVouchers: C.drawVouchers, buildSampleSheets: buildSampleSheets, defaultFields: defaultFields, appendData: appendData, doMerge: doMerge, tableFromRaw: tableFromRaw, headerDiff: headerDiff, C: C };
+  window.__WB = { S: S, render: render, rebuildDerived: rebuildDerived, handleFile: handleFile, exportSamples: exportSamples, drawVouchers: C.drawVouchers, buildSampleSheets: buildSampleSheets, defaultFields: defaultFields, appendData: appendData, doMerge: doMerge, tableFromRaw: tableFromRaw, headerDiff: headerDiff, C: C, filterDesc: filterDesc, filteredIdx: filteredIdx, filterMode: filterMode, vgroupsActive: vgroupsActive, colWidths: colWidths, autofitWidth: autofitWidth };
 
 })();
 

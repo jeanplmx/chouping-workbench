@@ -219,6 +219,36 @@ button { cursor: pointer; }
 .grid .c-key { position: sticky; }
 .key-cell { display: flex; align-items: center; gap: 6px; max-width: 260px; }
 .key-cell span { overflow: hidden; text-overflow: ellipsis; }
+.key-cell .v-in {
+  flex: 0 0 auto; font-style: normal; font-size: 9px; line-height: 1;
+  color: var(--ink-3); border: 1px solid var(--line-strong); border-radius: 3px;
+  padding: 2px 3px; background: #fff; white-space: nowrap;
+}
+
+/* 凭证内非命中行（v0.7） */
+.grid tbody tr.v-faint td { background: #fbfcfd; color: var(--ink-3); }
+.grid tbody tr.v-faint:hover td { background: #f4f6f9; }
+.grid tbody tr.v-faint .c-key { background: #fbfcfd; }
+
+/* 列宽拖拽（v0.7） */
+.col-rs {
+  position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
+  cursor: col-resize; z-index: 7; display: block;
+}
+.col-rs::after {
+  content: ""; position: absolute; top: 5px; bottom: 5px; right: 3px; width: 1px;
+  background: transparent; transition: background .12s;
+}
+.col-rs:hover::after, .col-rs.manual::after { background: var(--accent); }
+.col-rs:hover { background: rgba(255, 106, 0, .09); }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+.col-rs-tip {
+  position: fixed; z-index: 9999; background: var(--ink); color: #fff; font-size: 11px;
+  padding: 2px 6px; border-radius: 3px; pointer-events: none;
+  font-variant-numeric: tabular-nums; font-family: var(--mono); opacity: .93;
+}
+.chip.hide-chip { cursor: pointer; background: var(--amber-soft); border-color: #f0e0b8; color: var(--amber); }
+.chip.hide-chip:hover { background: #fbeccd; }
 .pool-flag { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 9px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
 
 .pager {
@@ -265,6 +295,51 @@ button { cursor: pointer; }
 .cond .del { border: 0; background: none; color: var(--ink-3); padding: 0 2px; line-height: 1; }
 .cond .del:hover { color: var(--red); }
 .cond-empty { color: var(--ink-3); font-size: 11.5px; padding: 4px 2px 8px; line-height: 1.6; }
+.cond-empty.sm { padding: 2px 2px 4px; font-size: 11px; }
+
+/* ---------- 筛选维度（v0.7）---------- */
+.dim-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: #fff; }
+.seg button {
+  border: 0; background: none; padding: 4px 10px; font-size: 12px; color: var(--ink-2);
+  cursor: pointer; line-height: 1.5;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: #f5f7f9; }
+.seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.dim-q {
+  flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-strong);
+  color: var(--ink-3); font-size: 10px; line-height: 13px; text-align: center; cursor: help;
+  background: #fff; font-weight: 700;
+}
+.dim-q:hover { color: var(--accent); border-color: var(--accent); }
+.dim-note {
+  font-size: 11px; color: var(--ink-3); line-height: 1.55; margin-bottom: 7px;
+  background: #f7f9fb; border-radius: 4px; padding: 4px 7px;
+}
+.logic-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.logic-row .lbl { font-size: 11px; color: var(--ink-3); }
+
+/* 凭证级条件组 */
+.vgrp { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 6px 7px; margin-bottom: 7px; background: #fff; }
+.vgrp.off { opacity: .55; }
+.vgrp.implicit { border-style: dashed; background: #fbfcfd; }
+.vgrp-h { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; }
+.vgrp-h .cbox { margin: 0; }
+.vgrp-h .idx {
+  font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft);
+  border-radius: 3px; padding: 1px 5px; flex: 0 0 auto;
+}
+.vgrp.implicit .vgrp-h .idx { color: var(--ink-2); background: #eef1f4; }
+.vgrp-h .vgrp-sum {
+  flex: 1; min-width: 0; font-size: 11px; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vgrp-h .btn { flex: 0 0 auto; white-space: nowrap; padding: 2px 6px; font-size: 11px; }
+.vgrp-h .del { border: 0; background: none; color: var(--ink-3); padding: 0 2px; line-height: 1; }
+.vgrp-h .del:hover { color: var(--red); }
+.vgrp .cond-list .cond { background: #fcfcfd; }
+.add-toggle.sm { padding: 3px 2px; font-size: 11.5px; width: 100%; margin-top: 4px; }
 
 .cond-add { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 7px; margin-top: 6px; background: #fbfcfd; }
 .cond-add select, .cond-add input {
@@ -545,6 +620,34 @@ button { cursor: pointer; }
 .val-item { display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 3px; font-size: 11.5px; cursor: pointer; }
 .val-item:hover { background: #f5f7f9; }
 .val-item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 表头值列表工具行（v0.7 全选） */
+.val-tools { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+.val-tools .allbox {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;
+  color: var(--ink-2); cursor: pointer; padding: 1px 3px; border-radius: 3px;
+}
+.val-tools .allbox:hover { background: #f5f7f9; }
+.val-tools .allbox input { margin: 0; }
+.val-tools .btn.sm { padding: 1px 6px; font-size: 11px; }
+.sel-cnt { float: right; font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.val-empty { font-size: 11px; color: var(--ink-3); padding: 8px 4px; text-align: center; }
+.col-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.col-acts .btn.sm {
+  padding: 3px 7px; font-size: 11.5px;
+  border-color: var(--line-strong); background: #fff; color: var(--ink-2);
+}
+.col-acts .btn.sm:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* 列设置弹窗工具行 */
+.cs-tools { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.cs-tools input {
+  flex: 1; min-width: 0; border: 1px solid var(--line-strong); border-radius: 4px;
+  padding: 4px 7px; font-size: 12px;
+}
+.cs-tools .btn.sm { padding: 3px 8px; font-size: 11.5px; }
+.cs-cnt { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag.vmode { background: var(--accent-soft); color: var(--accent); }
 .val-item .ct { color: var(--ink-3); font-size: 10px; font-variant-numeric: tabular-nums; }
 .pop-foot { padding: 6px 8px; display: flex; gap: 5px; background: #fafbfc; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .pop-foot .btn { flex: 1; font-size: 11.5px; padding: 4px 2px; }
