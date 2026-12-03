@@ -245,7 +245,18 @@ await step('抽样参数含 月份分配 / 大金额覆盖 / 分块说明', () =
     分块:get('分块说明').slice(0,30), 口径:get('抽样明细口径').slice(0,20)};
 })()`));
 
-/* ---------- 11. 面板滚动（条件组多了不被裁）---------- */
+/* ---------- 11. 关掉月份覆盖后，残留分配不拦抽凭 ---------- */
+await step('关掉月份覆盖：残留的手改分配不再禁用抽凭', () => ev(`(()=>{
+  const S=window.__T.S();
+  S.sm.alloc={'2026-01':5}; S.sm.lock=['2026-01']; S.sm.n=3; S.sm.coverage=false;
+  document.querySelector('.tabs button[data-tab=sample]').click();
+  const off=window.__T.runDisabled();
+  S.sm.coverage=true; window.__WB.render();
+  const on=window.__T.runDisabled();
+  return {关覆盖时禁用:off, 开覆盖时禁用:on};
+})()`));
+
+/* ---------- 12. 面板滚动（条件组多了不被裁）---------- */
 await step('条件区可滚动：卡片限高 + 内部滚动（组多也不被裁）', () => ev(`(()=>{
   const l=window.__WB.S.lists[0];
   const ci=l.headers.indexOf('摘要');

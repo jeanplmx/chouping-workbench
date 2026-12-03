@@ -1534,7 +1534,7 @@
   /** 改「凭证个数」：未锁定月份重分摊；凑不出就让 excess 标红 */
   function setTarget(l, n) {
     n = Math.max(0, Math.floor(n || 0));
-    if (S.sm.alloc) {
+    if (S.sm.alloc && S.sm.coverage) {
       var as = allocState(l, currentDraw(l));
       var r = C.rebalance(S.sm.alloc, as.pops, S.sm.lock, n);
       if (r.excess > 0) {
@@ -1558,7 +1558,8 @@
     });
     var lockedSum = 0;
     (S.sm.lock || []).forEach(function (m) { lockedSum += (alloc[m] || 0); });
-    var excess = S.sm.alloc ? Math.max(0, lockedSum - (S.sm.n || 0)) : 0;
+    // 只有开着月份覆盖时，分配才参与判定；关掉时残留的手改值不该拦住抽凭
+    var excess = (S.sm.alloc && S.sm.coverage) ? Math.max(0, lockedSum - (S.sm.n || 0)) : 0;
     return { dr: dr, pops: pops, alloc: alloc, total: total, lockedSum: lockedSum, excess: excess };
   }
 
