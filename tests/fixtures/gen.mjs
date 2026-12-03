@@ -214,6 +214,25 @@ function filterSample() {
   return rows;
 }
 
+/* ---------- 分配样本：8 个月 × 8 凭证，用于 t14（月份分配 / 大金额覆盖 / 分块导出）---------- */
+const HDR_A = ['期间', '凭证类型', '凭证号', '记账日期', '摘要', '科目编码', '科目名称', '借方', '贷方', '核算维度'];
+function allocSample() {
+  const rows = [HDR_A];
+  for (let m = 1; m <= 8; m++) {
+    const per = '2026年' + m + '期';
+    const day = '2026-' + String(m).padStart(2, '0') + '-15';
+    for (let v = 1; v <= 8; v++) {
+      // 每月第 8 个凭证给一个大额，用来验证分层抽样确实偏向大额池
+      const amt = v === 8 ? 500000 + m * 1000 : v * 1000;
+      const cr = Math.round(amt * 0.95);
+      const no = String(v).padStart(4, '0');
+      rows.push([per, '转账', no, day, '确认运输收入', '1122.01', '应收账款', amt, '', '客商:甲客商; 状态:未结算']);
+      rows.push([per, '转账', no, day, '确认运输收入', '6001.01', '主营业务收入', '', cr, '']);
+    }
+  }
+  return rows;
+}
+
 const mode = process.argv[2] || 'small';
 if (mode === 'big') {
   const n = +(process.argv[3] || 200000);
@@ -232,4 +251,5 @@ if (mode === 'big') {
     ['xl/worksheets/Sheet1.XML']);
   packXlsx(path.join(OUT, 'empty.xlsx'), [{ name: '序时账', data: sheetXml([HDR20]) }]);
   packXlsx(path.join(OUT, '筛选样本.xlsx'), [{ name: '序时账', data: sheetXml(filterSample()) }]);
+  packXlsx(path.join(OUT, '分配样本.xlsx'), [{ name: '序时账', data: sheetXml(allocSample()) }]);
 }
