@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抽凭工作台</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="app" id="app" data-tab="data">
+  <header class="topbar">
+    <div class="brand"><span class="dot"></span>抽凭工作台<span class="ver">v1.0</span></div>
+    <nav class="tabs">
+      <button data-tab="data" class="active">① 数据与筛选</button>
+      <button data-tab="sample">② 抽凭与结果</button>
+    </nav>
+    <div class="top-meta" id="topMeta"><span>未选择清单</span></div>
+    <div class="top-actions">
+      <button class="btn" data-act="save-ws" title="把清单、筛选组、抽样集导出为文件备份">保存工作区</button>
+      <button class="btn" data-act="load-ws" title="从备份文件恢复">载入</button>
+      <button class="btn primary" data-act="export" id="btnExport">导出样本</button>
+    </div>
+  </header>
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="side-head">清单<button class="icon-btn" data-act="add-list" title="上传清单">＋</button></div>
+      <div class="side-body"><div class="list-items" id="listItems"></div></div>
+      <div class="side-foot"><button class="btn" data-act="add-list">＋ 上传清单</button></div>
+    </aside>
+    <section class="stage" id="stageData" data-for="data"></section>
+    <aside class="panel" id="panelFilter" data-for="data"></aside>
+    <section class="stage" id="stageSample" data-for="sample"></section>
+    <aside class="panel" id="panelPool" data-for="sample"></aside>
+  </main>
+  <div id="toasts"></div>
+</div>
+<script>
+/*__CORE__*/
+</script>
+<script>
+/*__UI__*/
+</script>
+</body>
+</html>

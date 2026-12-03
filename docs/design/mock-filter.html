@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>筛选组面板 · 三方案对比</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { height: auto; overflow: auto; background: #eef0f3; }
+  body { padding: 22px 26px 34px; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 700; }
+  .sub { font-size: 12px; color: #7d8794; margin-bottom: 18px; }
+  .mrow { display: flex; gap: 26px; align-items: flex-start; }
+  .mwrap { width: 348px; }
+  .mlabel { font-size: 12.5px; font-weight: 700; color: #1c2430; margin-bottom: 7px; display: flex; align-items: center; gap: 6px; }
+  .mlabel i { font-style: normal; background: #1c2430; color: #fff; width: 17px; height: 17px; border-radius: 3px;
+              display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+  .panel {
+    width: 348px; height: 800px; background: #fff; border: 1px solid #d5dae1; border-radius: 8px;
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 1px 3px rgba(20,30,45,.07); position: relative;
+  }
+  .ph { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-bottom: 1px solid #e2e5ea;
+        font-size: 12.5px; font-weight: 700; flex: 0 0 auto; }
+  .ph .ic { margin-left: auto; display: flex; gap: 3px; }
+  .pb { flex: 1; overflow: auto; padding: 10px; }
+  .mnote { font-size: 11.5px; color: #5b6573; line-height: 1.6; margin-top: 8px; }
+  .mnote b { color: #d04a02; }
+  .sec-title { font-size: 11px; font-weight: 700; letter-spacing: .4px; color: #7d8794; display: flex; align-items: center; gap: 6px; margin: 2px 0 7px; }
+  .sec-title .right { margin-left: auto; font-weight: 400; }
+  .card { border: 1px solid #e2e5ea; border-radius: 7px; background: #fff; overflow: hidden; }
+  .card-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-bottom: 1px solid #f0f2f5;
+               font-size: 11.5px; font-weight: 700; color: #4a5563; background: #fcfcfd; }
+  .card-head .right { margin-left: auto; font-weight: 400; }
+  .card-body { padding: 8px 9px; }
+  .savebar { border-top: 1px dashed #dfe3e9; background: #fbfaf8; padding: 8px 9px 9px; }
+  .savebar .lbl { font-size: 10.5px; font-weight: 700; color: #9a6600; letter-spacing: .3px; margin-bottom: 5px; display: flex; align-items: center; gap: 5px; }
+  .srow { display: flex; gap: 5px; margin-bottom: 5px; }
+  .srow input, .srow select { flex: 1; min-width: 0; border: 1px solid #cfd4dc; border-radius: 4px; padding: 4px 6px; font-size: 12px; background: #fff; }
+  .srow input { flex: 1.5; }
+  .srow select { flex: 1; }
+  .btn { border: 1px solid #cfd4dc; background: #fff; border-radius: 4px; padding: 4px 9px; font-size: 12px; cursor: default; white-space: nowrap; }
+  .btn.pri { background: #d04a02; border-color: #d04a02; color: #fff; font-weight: 600; }
+  .btn.pri-o { background: #fdf1ea; border-color: #f0c9b4; color: #b84202; font-weight: 600; }
+  .btn.sm { padding: 3px 7px; font-size: 11.5px; }
+  .btn.full { width: 100%; }
+  .srow .btn { flex: 0 0 auto; }
+  .lib { display: flex; flex-direction: column; min-height: 0; }
+  .lib-search { display: flex; gap: 5px; margin-bottom: 8px; }
+  .lib-search input { flex: 1; border: 1px solid #cfd4dc; border-radius: 4px; padding: 4px 7px; font-size: 12px; }
+  .grp { margin-bottom: 9px; }
+  .grp-h { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: #4a5563;
+           padding: 3px 2px 5px; border-bottom: 1px solid #eef0f3; margin-bottom: 5px; }
+  .grp-h .cnt { color: #98a2ae; font-weight: 400; font-size: 11px; }
+  .grp-h .right { margin-left: auto; display: flex; gap: 4px; }
+  .gi { border: 1px solid #e6e9ee; border-radius: 6px; padding: 6px 8px; background: #fff; margin-bottom: 4px; }
+  .gi.on { border-color: #f0c9b4; background: #fdf7f3; }
+  .gi-t { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+  .gi-t .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gi-d { font-size: 10.5px; color: #7d8794; margin-top: 2px; line-height: 1.45; }
+  .tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #eef4fb; color: #2563a8; font-weight: 600; }
+  .tag.g { background: #ecf7f1; color: #1f7a4d; }
+  .tabs { display: flex; border-bottom: 1px solid #e2e5ea; background: #fff; flex: 0 0 auto; }
+  .tabs .t { flex: 1; text-align: center; padding: 8px 0; font-size: 12px; font-weight: 600; color: #7d8794; border-bottom: 2px solid transparent; }
+  .tabs .t.on { color: #d04a02; border-bottom-color: #d04a02; background: #fffdfc; }
+  .drawer { position: absolute; top: 0; right: 0; width: 300px; height: 100%; background: #fff;
+            box-shadow: -10px 0 26px rgba(20,30,45,.16); border-left: 1px solid #e2e5ea; display: flex; flex-direction: column; }
+  .dim { position: absolute; inset: 0; background: rgba(20,30,45,.18); }
+  .foot-hint { font-size: 10.5px; color: #98a2ae; text-align: center; padding: 6px 0 2px; }
+  .kbd { font-family: var(--mono); font-size: 10px; background: #f2f4f6; border: 1px solid #e2e5ea; border-radius: 3px; padding: 0 3px; }
+  /* A 方案：条件区紧凑，库拿空间 */
+  .mwrap:nth-child(1) .savebar { box-shadow: 0 -3px 6px -4px rgba(20,30,45,.18); }
+  .srow .btn { min-width: 58px; }
+</style>
+</head>
+<body>
+<h1>筛选条件组 · 三个面板方案</h1>
+<div class="sub">共同点：筛选组改为全局（跨清单）、可按「公司 / 控制点」分组命名、保存动作贴着条件卡、命中数常驻。差异在“库放哪、怎么切”。</div>
+
+<div class="mrow">
+
+  <!-- ============ 方案 A ============ -->
+  <div class="mwrap">
+    <div class="mlabel"><i>A</i>上下分栏：条件在上，库占下半屏</div>
+    <div class="panel">
+      <div class="ph">筛选与筛选组<span class="ic"><button class="btn sm">⟲</button></span></div>
+      <div class="pb" style="display:flex;flex-direction:column;padding-bottom:0">
+
+        <div class="card" style="flex:0 0 auto">
+          <div class="card-head">当前筛选条件<span class="right"><button class="btn sm">任一满足 ▾</button></span></div>
+          <div class="card-body" style="padding-bottom:7px">
+            <div class="cond-list">
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">科目名称</span><span class="op">包含</span><span class="val">银付</span></div><button class="del">×</button></div>
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">贷方科目名称</span><span class="op">在列表中</span><span class="val">应收账款、其他应收款</span></div><button class="del">×</button></div>
+              <div class="cond off"><input class="cbox" type="checkbox"><div class="txt"><span class="col">借方金额</span><span class="op">&gt;</span><span class="val">0</span></div><button class="del">×</button></div>
+            </div>
+            <button class="btn sm" style="width:100%;border-style:dashed;color:#7d8794;margin-top:6px;background:#fbfcfd">＋ 添加条件</button>
+          </div>
+          <div class="savebar">
+            <div class="lbl">存为筛选组 <span style="font-weight:400;color:#a08a63">（全局，所有清单可用）</span></div>
+            <div class="srow"><input value="应收账款/其他应收款-银付"><select><option>甲集团 / 应收账款</option><option>甲集团 / 收入</option><option>乙公司 / 费用</option><option>＋ 新建分组…</option></select></div>
+            <div class="srow" style="margin-bottom:0"><button class="btn pri" style="flex:1">保存为新组</button><button class="btn">覆盖…</button></div>
+          </div>
+        </div>
+
+        <div class="hit-box" style="margin:9px 0 10px;flex:0 0 auto"><span>命中 <b>2,148</b> 行 · <b>386</b> 凭证</span><span style="font-size:11.5px;opacity:.8">15.6%</span></div>
+
+        <div class="lib" style="flex:1;min-height:0;border-top:1px solid #eef0f3;padding-top:9px">
+          <div class="sec-title">筛选组库<span class="right">全局 5 个</span></div>
+          <div class="lib-search"><input placeholder="搜索组名 / 条件 / 公司"><button class="btn sm">＋ 分组</button></div>
+          <div style="overflow:auto;min-height:0">
+            <div class="grp">
+              <div class="grp-h">▾ 甲集团 <span class="cnt">3</span><span class="right"><span class="tag">序时账</span></span></div>
+              <div class="gi on"><div class="gi-t"><span class="nm">应收账款-银付凭证</span><span class="tag g">当前</span></div><div class="gi-d">科目名称 包含 银付；贷方科目名称 在列表中 应收账款、其他应收款</div></div>
+              <div class="gi"><div class="gi-t"><span class="nm">其他应收款-银付</span></div><div class="gi-d">科目名称 包含 银付；贷方科目名称 在列表中 其他应收款</div></div>
+              <div class="gi"><div class="gi-t"><span class="nm">主营业务收入-按需</span></div><div class="gi-d">贷方科目名称 在列表中 主营业务收入</div></div>
+            </div>
+            <div class="grp">
+              <div class="grp-h">▾ 乙公司 <span class="cnt">2</span></div>
+              <div class="gi"><div class="gi-t"><span class="nm">费用报销-月度</span></div><div class="gi-d">科目名称 包含 管理费用；借方金额 &gt; 0</div></div>
+              <div class="gi"><div class="gi-t"><span class="nm">收入确认-按需</span></div><div class="gi-d">贷方科目名称 在列表中 主营业务收入</div></div>
+            </div>
+            <div class="grp">
+              <div class="grp-h">▸ 未分组 <span class="cnt">0</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="mnote">库固定占下半屏、自己滚动，条件区再长也不挤它；保存条压在条件卡底部，跟着条件走。</div>
+  </div>
+
+  <!-- ============ 方案 B ============ -->
+  <div class="mwrap">
+    <div class="mlabel"><i>B</i>双标签：条件 / 库 各占满屏</div>
+    <div class="panel">
+      <div class="ph">筛选与筛选组<span class="ic"><button class="btn sm">⟲</button></span></div>
+      <div class="tabs"><div class="t on">当前筛选 <span style="color:#98a2ae">3</span></div><div class="t">筛选组库 <span style="color:#98a2ae">5</span></div></div>
+      <div class="pb" style="display:flex;flex-direction:column">
+        <div class="card" style="flex:0 0 auto">
+          <div class="card-head">当前筛选条件<span class="right"><button class="btn sm">任一满足 ▾</button></span></div>
+          <div class="card-body" style="padding-bottom:7px">
+            <div class="cond-list">
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">科目名称</span><span class="op">包含</span><span class="val">银付</span></div><button class="del">×</button></div>
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">贷方科目名称</span><span class="op">在列表中</span><span class="val">应收账款、其他应收款</span></div><button class="del">×</button></div>
+              <div class="cond off"><input class="cbox" type="checkbox"><div class="txt"><span class="col">借方金额</span><span class="op">&gt;</span><span class="val">0</span></div><button class="del">×</button></div>
+            </div>
+            <div class="cond-add" style="margin-top:6px">
+              <select><option>贷方科目名称</option></select>
+              <div class="row2"><select><option>在列表中</option></select></div>
+              <input placeholder="应收账款, 其他应收款">
+              <button class="btn sm">＋ 添加条件</button>
+            </div>
+          </div>
+          <div class="savebar">
+            <div class="lbl">存为筛选组 <span style="font-weight:400;color:#a08a63">（全局，所有清单可用）</span></div>
+            <div class="srow"><input value="应收账款/其他应收款-银付"><select><option>甲集团 / 应收账款</option><option>乙公司 / 费用</option><option>＋ 新建分组…</option></select></div>
+            <div class="srow" style="margin-bottom:0"><button class="btn pri" style="flex:1">保存为新组</button><button class="btn">覆盖…</button></div>
+          </div>
+        </div>
+        <div class="hit-box" style="margin:9px 0 0"><span>命中 <b>2,148</b> 行 · <b>386</b> 凭证</span><span style="font-size:11.5px;opacity:.8">15.6%</span></div>
+        <div style="border:1px dashed #dfe3e9;border-radius:6px;padding:8px;margin-top:12px;color:#98a2ae;font-size:11px;text-align:center">
+          条件区留白 → 切换「筛选组库」标签后整屏给库用
+        </div>
+      </div>
+    </div>
+    <div class="mnote">点一下标签整屏切换，库能一次看十几条；代价是<b>看不到条件时不能直接应用</b>，得来回切。</div>
+  </div>
+
+  <!-- ============ 方案 C ============ -->
+  <div class="mwrap">
+    <div class="mlabel"><i>C</i>顶部工具条 + 右侧抽屉</div>
+    <div class="panel">
+      <div class="ph" style="gap:5px">
+        <button class="btn sm" style="font-weight:600">筛选组库 5 ▾</button>
+        <input placeholder="搜索…" style="flex:1;min-width:0;border:1px solid #cfd4dc;border-radius:4px;padding:3px 6px;font-size:11.5px">
+        <button class="btn sm">⟲</button>
+      </div>
+      <div class="pb" style="display:flex;flex-direction:column;filter:saturate(.95)">
+        <div class="card" style="flex:0 0 auto">
+          <div class="card-head">当前筛选条件<span class="right"><button class="btn sm">任一满足 ▾</button></span></div>
+          <div class="card-body" style="padding-bottom:7px">
+            <div class="cond-list">
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">科目名称</span><span class="op">包含</span><span class="val">银付</span></div><button class="del">×</button></div>
+              <div class="cond"><input class="cbox" type="checkbox" checked><div class="txt"><span class="col">贷方科目名称</span><span class="op">在列表中</span><span class="val">应收账款、其他应收款</span></div><button class="del">×</button></div>
+              <div class="cond off"><input class="cbox" type="checkbox"><div class="txt"><span class="col">借方金额</span><span class="op">&gt;</span><span class="val">0</span></div><button class="del">×</button></div>
+            </div>
+            <div class="cond-add" style="margin-top:6px">
+              <select><option>贷方科目名称</option></select>
+              <div class="row2"><select><option>在列表中</option></select></div>
+              <input placeholder="应收账款, 其他应收款">
+              <button class="btn sm">＋ 添加条件</button>
+            </div>
+          </div>
+          <div class="savebar">
+            <div class="lbl">存为筛选组 <span style="font-weight:400;color:#a08a63">（全局，所有清单可用）</span></div>
+            <div class="srow"><input value="应收账款/其他应收款-银付"><select><option>甲集团 / 应收账款</option><option>＋ 新建分组…</option></select></div>
+            <div class="srow" style="margin-bottom:0"><button class="btn pri" style="flex:1">保存为新组</button><button class="btn">覆盖…</button></div>
+          </div>
+        </div>
+        <div class="hit-box" style="margin:9px 0 0"><span>命中 <b>2,148</b> 行 · <b>386</b> 凭证</span><span style="font-size:11.5px;opacity:.8">15.6%</span></div>
+        <div class="foot-hint">← 条件区始终满高，库从右侧滑出</div>
+      </div>
+
+      <div class="dim"></div>
+      <div class="drawer">
+        <div class="ph">筛选组库 <span style="font-weight:400;color:#98a2ae;font-size:11px">全局 5 个</span><span class="ic"><button class="btn sm">×</button></span></div>
+        <div class="pb">
+          <div class="lib-search"><input placeholder="搜索组名 / 公司 / 控制点"><button class="btn sm">＋ 分组</button></div>
+          <div class="grp">
+            <div class="grp-h">▾ 甲集团 <span class="cnt">3</span></div>
+            <div class="gi on"><div class="gi-t"><span class="nm">应收账款-银付凭证</span><span class="tag g">当前</span></div><div class="gi-d">386 凭证 · 3 条件</div></div>
+            <div class="gi"><div class="gi-t"><span class="nm">其他应收款-银付</span></div><div class="gi-d">112 凭证 · 2 条件</div></div>
+            <div class="gi"><div class="gi-t"><span class="nm">主营业务收入-按需</span></div><div class="gi-d">45 凭证 · 1 条件</div></div>
+          </div>
+          <div class="grp">
+            <div class="grp-h">▸ 乙公司 <span class="cnt">2</span></div>
+          </div>
+        </div>
+        <div style="padding:8px 10px;border-top:1px solid #e2e5ea;display:flex;gap:5px">
+          <button class="btn sm" style="flex:1">应用</button><button class="btn sm" style="flex:1">覆盖</button><button class="btn sm" style="flex:1">删除</button>
+        </div>
+      </div>
+    </div>
+    <div class="mnote">条件区永远满屏；库是抽屉，宽 300 能放下分组+摘要+操作。缺点是<b>多一层遮挡</b>，管理组时要开合。</div>
+  </div>
+
+</div>
+</body>
+</html>

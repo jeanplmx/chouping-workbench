@@ -1,0 +1,2740 @@
+/* ============================================================
+ * 抽凭工作台 · 界面逻辑
+ * ============================================================ */
+(function () {
+  'use strict';
+  var C = WBCore;
+
+  /* ---------------- 小工具 ---------------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function nf(n) { return (n || 0).toLocaleString('zh-CN'); }
+  function uid() { return Math.random().toString(36).slice(2, 9); }
+  function pad3(n) { return ('00' + n).slice(-3); }
+  function p2(n) { return ('0' + n).slice(-2); }
+  function stamp() {
+    var d = new Date();
+    function p(n) { return ('0' + n).slice(-2); }
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+  }
+  function timeLabel(ts) {
+    var d = new Date(ts);
+    function p(n) { return ('0' + n).slice(-2); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function debounce(fn, ms) {
+    var t;
+    return function () {
+      var a = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(self, a); }, ms);
+    };
+  }
+  function toast(msg, kind, ms) {
+    var box = $('#toasts');
+    var d = document.createElement('div');
+    d.className = 'toast ' + (kind || '');
+    d.textContent = msg;
+    box.appendChild(d);
+    setTimeout(function () {
+      d.style.transition = 'opacity .2s, transform .2s';
+      d.style.opacity = 0; d.style.transform = 'translateY(6px)';
+      setTimeout(function () { d.remove(); }, 220);
+    }, ms || 2600);
+  }
+  function withFocus(cb) {
+    var a = document.activeElement, id = a && a.id, ss = null, se = null;
+    if (a && 'selectionStart' in a) { ss = a.selectionStart; se = a.selectionEnd; }
+    cb();
+    if (id) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.focus();
+        try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { }
+      }
+    }
+  }
+
+  /* ---------------- 状态 ---------------- */
+  var S = {
+    tab: 'data',
+    lists: [],
+    activeId: null,
+    loaded: false,
+    // 全局筛选组库：跨清单共用，组条件按「列名」存，换清单按名匹配
+    glib: { groups: [], cats: [] },
+    ui: {
+      page: 1, pageSize: 100, sortCol: null, sortDir: 1,
+      search: '', sel: new Set(), poolOpen: {}, poolQuery: '',
+      draftCond: { col: -1, op: '', v1: '', v2: '', vIn: '' },
+      groupName: '', groupCat: null, addOpen: false,
+      glibQuery: '', glibCat: '', glibFold: {}
+    },
+    sm: {
+      scope: 'filtered', n: 10, coverage: false, months: null,
+      minPerMonth: 1, seed: '', excludePool: true
+    },
+    lastRun: {},
+    popover: null
+  };
+
+  function active() {
+    for (var i = 0; i < S.lists.length; i++) if (S.lists[i].id === S.activeId) return S.lists[i];
+    return null;
+  }
+  function lstate(l) {
+    if (!l.ui) l.ui = { page: 1, pageSize: 100, sortCol: null, sortDir: 1, search: '', sel: [] };
+    return l.ui;
+  }
+
+  /* ---------------- 派生数据 ---------------- */
+  function rebuildDerived(l) {
+    var rows = l.rows, n = rows.length, i;
+    var keys = new Array(n), months = new Array(n);
+    var kc = l.key.cols || [];
+    var opt = {
+      sep: l.key.sep, trim: l.key.trim !== false, fullwidth: !!l.key.fullwidth,
+      upper: !!l.key.upper, pad: l.key.pad || 0, padCol: l.key.padCol,
+      periodCol: l.key.periodCol
+    };
+    for (i = 0; i < n; i++) keys[i] = C.buildKey(rows[i], kc, opt);
+    var mc = l.monthCol;
+    if (mc != null && mc >= 0) {
+      var map = l.monthMap || {};
+      for (i = 0; i < n; i++) {
+        var raw = rows[i][mc];
+        var m = C.parseMonth(raw);
+        if (!m && map[String(raw)]) {
+          var mv = map[String(raw)];
+          if (mv !== '__skip__') m = mv;
+        }
+        months[i] = m || null;
+      }
+    } else {
+      for (i = 0; i < n; i++) months[i] = null;
+    }
+    var idx = [];
+    for (i = 0; i < n; i++) idx.push(i);
+    var g = C.groupVouchers(idx, function (i2) { return keys[i2]; }, function (i2) { return months[i2]; });
+    var byKey = new Map();
+    g.vouchers.forEach(function (v) { byKey.set(v.key, v); });
+    // 月份凭证数
+    var mc2 = {};
+    g.vouchers.forEach(function (v) {
+      var k = v.month || '__none__';
+      mc2[k] = (mc2[k] || 0) + 1;
+    });
+    l._c = {
+      keys: keys, months: months, byKey: byKey,
+      voucherList: g.vouchers, stats: g.stats, monthCounts: mc2,
+      _sig: sigKey(l), _fsig: null, _fidx: null, _fv: null
+    };
+  }
+
+  function sigKey(l) {
+    return JSON.stringify([l.key, l.monthCol, l.monthMap || {}]);
+  }
+
+  function ensureDerived(l) {
+    if (!l._c || l._c._sig !== sigKey(l)) rebuildDerived(l);
+    return l._c;
+  }
+
+  /* ---------------- 筛选 ---------------- */
+  var OPS = {
+    text: [['contains', '包含'], ['ncontains', '不包含'], ['eq', '等于'], ['ne', '不等于'], ['starts', '开头是'], ['ends', '结尾是'], ['in', '在列表中'], ['empty', '为空'], ['nempty', '不为空']],
+    number: [['eq', '='], ['ne', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['between', '介于'], ['empty', '为空'], ['nempty', '不为空']],
+    date: [['eq', '='], ['before', '早于'], ['after', '晚于'], ['between', '介于'], ['empty', '为空'], ['nempty', '不为空']]
+  };
+  var NIL_OPS = { empty: 1, nempty: 1 };
+  var OPLABEL = {};
+  Object.keys(OPS).forEach(function (t) { OPS[t].forEach(function (p) { OPLABEL[p[0]] = p[1]; }); });
+
+  function opsFor(type) { return OPS[type] || OPS.text; }
+
+  function isEmptyVal(v) { return v === null || v === undefined || String(v).trim() === ''; }
+
+  function condMatch(row, cond, l) {
+    var v = row[cond.col];
+    var type = l.types[cond.col] || 'text';
+    var op = cond.op;
+    if (op === 'empty') return isEmptyVal(v);
+    if (op === 'nempty') return !isEmptyVal(v);
+    if (op === 'in' || op === 'nin') {
+      var arr = String(cond.v || '').split(/[,，;；\n]/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ''; });
+      if (!arr.length) return true;
+      var hit = arr.some(function (a) { return String(v).trim() === a; });
+      return op === 'in' ? hit : !hit;
+    }
+    if (type === 'number') {
+      var a = Number(v);
+      if (isEmptyVal(v) || !isFinite(a)) return false;
+      var b = Number(cond.v), c2 = Number(cond.v2);
+      switch (op) {
+        case 'eq': return a === b;
+        case 'ne': return a !== b;
+        case 'gt': return a > b;
+        case 'gte': return a >= b;
+        case 'lt': return a < b;
+        case 'lte': return a <= b;
+        case 'between': return a >= b && a <= c2;
+      }
+      return true;
+    }
+    var s = String(v == null ? '' : v).toLowerCase();
+    var t = String(cond.v == null ? '' : cond.v).toLowerCase();
+    switch (op) {
+      case 'eq': return s === t;
+      case 'ne': return s !== t;
+      case 'contains': return s.indexOf(t) >= 0;
+      case 'ncontains': return s.indexOf(t) < 0;
+      case 'starts': return s.indexOf(t) === 0;
+      case 'ends': return s.lastIndexOf(t) === s.length - t.length && t.length > 0;
+      case 'before': return s !== '' && s < t;
+      case 'after': return s !== '' && s > t;
+      case 'between': return s !== '' && s >= t && s <= String(cond.v2 || '').toLowerCase();
+    }
+    return true;
+  }
+
+  function fsig(l) {
+    var u = lstate(l);
+    return JSON.stringify([l.filters, u.search]);
+  }
+
+  function filteredIdx(l) {
+    var c = ensureDerived(l);
+    var u = lstate(l);
+    var sig = fsig(l);
+    if (c._fsig === sig && c._fidx) return c._fidx;
+    var conds = (l.filters.conds || []).filter(function (x) { return x.on !== false; });
+    var months = l.filters.months || [];
+    var q = (u.search || '').trim().toLowerCase();
+    var out = [], i, n = l.rows.length;
+    var rows = l.rows;
+    for (i = 0; i < n; i++) {
+      if (months.length && months.indexOf(c.months[i]) < 0) continue;
+      var ok = true;
+      for (var j = 0; j < conds.length; j++) {
+        if (!condMatch(rows[i], conds[j], l)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      if (q) {
+        var hit = false, row = rows[i];
+        for (var k = 0; k < row.length; k++) {
+          if (row[k] != null && String(row[k]).toLowerCase().indexOf(q) >= 0) { hit = true; break; }
+        }
+        if (!hit) continue;
+      }
+      out.push(i);
+    }
+    c._fidx = out; c._fsig = sig; c._fv = null;
+    return out;
+  }
+
+  function filteredSorted(l) {
+    var idx = filteredIdx(l).slice();
+    var u = lstate(l);
+    if (u.sortCol != null && u.sortCol !== -2) {
+      var col = u.sortCol, dir = u.sortDir, type = col >= 0 ? l.types[col] : 'text';
+      idx.sort(function (a, b) {
+        var va = col >= 0 ? l.rows[a][col] : l._c.keys[a];
+        var vb = col >= 0 ? l.rows[b][col] : l._c.keys[b];
+        var r;
+        if (type === 'number') {
+          var na = Number(va), nb = Number(vb);
+          var ia = isFinite(na), ib = isFinite(nb);
+          if (!ia && !ib) r = 0; else if (!ia) r = 1; else if (!ib) r = -1; else r = na - nb;
+        } else {
+          r = String(va == null ? '' : va).localeCompare(String(vb == null ? '' : vb), 'zh-CN');
+        }
+        return r * dir;
+      });
+    }
+    return idx;
+  }
+
+  function filteredVouchers(l) {
+    var c = ensureDerived(l);
+    var sig = fsig(l);
+    if (c._fv && c._fv._sig === sig) return c._fv;
+    var idx = filteredIdx(l);
+    var g = C.groupVouchers(idx, function (i) { return c.keys[i]; }, function (i) { return c.months[i]; });
+    g._sig = sig;
+    c._fv = g;
+    return g;
+  }
+
+  /* ---------------- 抽样集 ---------------- */
+  function poolSet(l) {
+    if (!l._poolSet) l._poolSet = new Set((l.pool || []).map(function (p) { return p.key; }));
+    return l._poolSet;
+  }
+  function invalidatePool(l) { l._poolSet = null; }
+
+  function addVouchers(l, keys, source, batchId) {
+    var ps = poolSet(l);
+    var added = 0;
+    keys.forEach(function (k) {
+      if (ps.has(k)) return;
+      l.pool.push({ key: k, source: source, batchId: batchId || null, at: Date.now() });
+      ps.add(k);
+      added++;
+    });
+    return added;
+  }
+
+  function removeVoucher(l, key) {
+    l.pool = l.pool.filter(function (p) { return p.key !== key; });
+    invalidatePool(l);
+  }
+
+  function poolRows(l) {
+    var c = ensureDerived(l), sum = 0;
+    (l.pool || []).forEach(function (p) {
+      var v = c.byKey.get(p.key);
+      if (v) sum += v.rows.length;
+    });
+    return sum;
+  }
+
+  /* ---------------- 持久化 ---------------- */
+  var DB = (function () {
+    var p = null;
+    function open() {
+      if (p) return p;
+      p = new Promise(function (res, rej) {
+        var rq = indexedDB.open('sampling-workbench', 1);
+        rq.onupgradeneeded = function () {
+          if (!rq.result.objectStoreNames.contains('kv')) rq.result.createObjectStore('kv');
+        };
+        rq.onsuccess = function () { res(rq.result); };
+        rq.onerror = function () { rej(rq.error); };
+      });
+      return p;
+    }
+    return {
+      set: function (k, v) {
+        return open().then(function (db) {
+          return new Promise(function (res, rej) {
+            var tx = db.transaction('kv', 'readwrite');
+            tx.objectStore('kv').put(v, k);
+            tx.oncomplete = res;
+            tx.onerror = function () { rej(tx.error); };
+          });
+        });
+      },
+      get: function (k) {
+        return open().then(function (db) {
+          return new Promise(function (res, rej) {
+            var tx = db.transaction('kv', 'readonly');
+            var rq = tx.objectStore('kv').get(k);
+            rq.onsuccess = function () { res(rq.result); };
+            rq.onerror = function () { rej(rq.error); };
+          });
+        });
+      },
+      del: function (k) {
+        return open().then(function (db) {
+          return new Promise(function (res, rej) {
+            var tx = db.transaction('kv', 'readwrite');
+            tx.objectStore('kv').delete(k);
+            tx.oncomplete = res;
+            tx.onerror = function () { rej(tx.error); };
+          });
+        });
+      }
+    };
+  })();
+
+  // 元数据（筛选/抽样集/批次）与行数据分开存：改筛选不必重写整份数据
+  async function persist() {
+    try {
+      var metas = S.lists.map(function (l) {
+        var o = {};
+        Object.keys(l).forEach(function (k) {
+          if (k.charAt(0) !== '_' && k !== 'rows') o[k] = l[k];
+        });
+        o.rowCount = l.rows.length;
+        return o;
+      });
+      await DB.set('meta', metas);
+      await DB.set('glib', { groups: S.glib.groups, cats: S.glib.cats, at: Date.now() });
+      for (var i = 0; i < S.lists.length; i++) {
+        var l = S.lists[i];
+        if (l._rowsDirty) { await DB.set('rows:' + l.id, l.rows); l._rowsDirty = false; }
+      }
+    } catch (e) { console.warn('保存失败', e); }
+  }
+  var saveSoon = debounce(persist, 700);
+
+  /* ============================================================
+   * 渲染：顶栏 / 侧栏
+   * ============================================================ */
+  function renderTop() {
+    var l = active();
+    var meta = $('#topMeta');
+    if (!l) {
+      meta.innerHTML = '<span>未选择清单</span>';
+      var eb = $('#btnExport');
+      if (eb) eb.disabled = true;
+      return;
+    }
+    var c = ensureDerived(l);
+    var fv = filteredVouchers(l);
+    meta.innerHTML =
+      '<span>' + esc(l.name) + '</span><i class="sep"></i>' +
+      '<span>行 <b>' + nf(l.rows.length) + '</b></span>' +
+      '<span>凭证 <b>' + nf(c.stats.voucherCount) + '</b></span><i class="sep"></i>' +
+      '<span>筛选后 <b>' + nf(fv.stats.rowCount) + '</b> 行 / <b>' + nf(fv.stats.voucherCount) + '</b> 凭证</span>';
+    $('#btnExport').disabled = !(l.pool && l.pool.length);
+  }
+
+  function renderSidebar() {
+    var box = $('#listItems');
+    if (!S.lists.length) {
+      box.innerHTML = '<div class="empty-hint">还没有清单。<br>点击右上角 <b>＋</b> 上传合同台账或序时账。</div>';
+      return;
+    }
+    box.innerHTML = S.lists.map(function (l) {
+      var c = ensureDerived(l);
+      var np = (l.pool || []).length;
+      return '<div class="list-item' + (l.id === S.activeId ? ' active' : '') + '" data-act="pick-list" data-id="' + l.id + '">' +
+        '<div class="list-name">' + esc(l.name) + '</div>' +
+        '<div class="list-sub"><span>' + nf(l.rows.length) + ' 行</span><span>' + nf(c.stats.voucherCount) + ' 凭证</span>' +
+        (np ? '<span class="b">样本 ' + nf(np) + '</span>' : '') + '</div>' +
+        '<div class="list-tools">' +
+        '<button class="icon-btn" data-act="append-data" data-id="' + l.id + '" title="追加数据（合并同表头文件）">⊕</button>' +
+        '<button class="icon-btn" data-act="rename-list" data-id="' + l.id + '" title="重命名">✎</button>' +
+        '<button class="icon-btn" data-act="del-list" data-id="' + l.id + '" title="删除清单">🗑</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  /* ============================================================
+   * 渲染：数据表
+   * ============================================================ */
+  function typeDot(t) { return t === 'number' ? '数' : t === 'date' ? '日' : '文'; }
+
+  function visibleCols(l) {
+    var hid = l.hidden || [];
+    var out = [];
+    for (var i = 0; i < l.headers.length; i++) if (hid.indexOf(i) < 0) out.push(i);
+    return out;
+  }
+
+  function colFilterCount(l, ci) {
+    return (l.filters.conds || []).filter(function (c) { return c.col === ci && c.on !== false; }).length;
+  }
+
+  var _mc = null;
+  function measureText(str, bold) {
+    if (!_mc) _mc = document.createElement('canvas').getContext('2d');
+    _mc.font = (bold ? '600 ' : '') + '12px "Microsoft YaHei","PingFang SC",system-ui,sans-serif';
+    return _mc.measureText(String(str == null ? '' : str)).width;
+  }
+
+  function colWidths(l, cols, sampleIdx) {
+    if (l._cw && l._cw.n === l.rows.length && l._cw.cols === cols.length) return l._cw.w;
+    var widths = [], rows = l.rows;
+    var sample = sampleIdx && sampleIdx.length ? sampleIdx.slice(0, 120) : [];
+    if (!sample.length) for (var k = 0; k < Math.min(rows.length, 120); k++) sample.push(k);
+    cols.forEach(function (ci) {
+      var t = l.types[ci];
+      var w = measureText(l.headers[ci], true) + 60;
+      var cap = t === 'number' ? 150 : 300;
+      for (var i = 0; i < sample.length; i++) {
+        var v = rows[sample[i]][ci];
+        if (v == null || v === '') continue;
+        var disp = t === 'number' ? C.fmtCell(v, t) : String(v);
+        var tw = measureText(disp.length > 60 ? disp.slice(0, 60) : disp) + 18;
+        if (tw > w) w = tw;
+        if (w >= cap) { w = cap; break; }
+      }
+      widths.push(Math.round(Math.min(Math.max(w, 58), cap)));
+    });
+    l._cw = { n: rows.length, cols: cols.length, w: widths };
+    return widths;
+  }
+
+  function selBarHTML(sel) {
+    if (!sel.length) return '<span class="chip">勾选行后可按凭证加入抽样集</span>';
+    return '<button class="btn sm" data-act="clear-sel">取消选择</button>' +
+      '<button class="btn sm primary" data-act="add-pool">加入抽样集（' + sel.length + ' 行）</button>';
+  }
+  function syncSelBar(l) {
+    var box = document.getElementById('selActions');
+    if (box) box.innerHTML = selBarHTML(lstate(l).sel);
+  }
+
+  function renderStageData() {
+    var l = active();
+    var stage = $('#stageData');
+    if (!l) {
+      stage.innerHTML = '<div class="blank"><div class="ico">▤</div><b>先上传一份清单</b>' +
+        '<div class="steps">支持 xlsx / csv<br>上传后可设置 PwC 编号、筛选、抽凭</div>' +
+        '<button class="btn primary lg" data-act="add-list">上传清单</button></div>';
+      return;
+    }
+    var c = ensureDerived(l);
+    var u = lstate(l);
+    var fv = filteredVouchers(l);
+    var idx = filteredSorted(l);
+    var total = idx.length;
+    var pages = Math.max(1, Math.ceil(total / u.pageSize));
+    if (u.page > pages) u.page = pages;
+    var start = (u.page - 1) * u.pageSize;
+    var pageIdx = idx.slice(start, start + u.pageSize);
+    var cols = visibleCols(l);
+    var ps = poolSet(l);
+    var sel = u.sel || [];
+
+    var html = '';
+    html += '<div class="toolbar">' +
+      '<span class="chip acc">筛选后 <b>' + nf(total) + '</b> 行</span>' +
+      '<span class="chip">凭证 <b>' + nf(fv.stats.voucherCount) + '</b></span>' +
+      ((l.pool || []).length ? '<button class="chip" data-act="goto-pool" style="cursor:pointer">样本 <b>' + nf(l.pool.length) + '</b> 凭证 ›</button>' : '') +
+      (total !== l.rows.length ? '<span class="chip warn">总 ' + nf(l.rows.length) + ' 行</span>' : '') +
+      '<div class="search-box"><input id="searchInput" placeholder="全文搜索：任意列包含…" value="' + esc(u.search) + '">' +
+      (u.search ? '<button class="icon-btn clr" data-act="clear-search">×</button>' : '') + '</div>' +
+      '<div class="spacer"></div>' +
+      '<span id="selActions">' + selBarHTML(sel) + '</span>' +
+      '<button class="btn sm" data-act="col-settings">列设置</button>' +
+      '</div>';
+
+    var widths = colWidths(l, cols, idx);
+    var keyW = (function () {
+      var w = measureText('PwC编号', true) + 34;
+      for (var q = 0; q < Math.min(30, idx.length); q++) {
+        var kw = measureText(c.keys[idx[q]]) + 34;
+        if (kw > w) w = kw;
+        if (w > 300) { w = 300; break; }
+      }
+      return Math.round(Math.min(Math.max(w, 130), 300));
+    })();
+    var totalW = 34 + keyW + widths.reduce(function (a, b) { return a + b; }, 0);
+    html += '<div class="table-wrap" id="tableWrap"><table class="grid" style="table-layout:fixed;width:max(100%,' + totalW + 'px)">' +
+      '<colgroup><col style="width:34px"><col style="width:' + keyW + 'px">' +
+      widths.map(function (w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr>';
+    html += '<th class="c-check"><input type="checkbox" id="checkPage"' + (pageIdx.length && pageIdx.every(function (i) { return sel.indexOf(i) >= 0; }) ? ' checked' : '') + '></th>';
+    html += '<th class="c-key" data-thcol="-1"><div class="th-in"><span class="th-name">PwC编号</span>' +
+      '<span class="type-dot">键</span>' +
+      '<button class="funnel' + (u.sortCol === -1 ? ' on' : '') + '" data-act="hdr-menu" data-col="-1">▾</button></div></th>';
+    cols.forEach(function (ci) {
+      var fc = colFilterCount(l, ci);
+      var sorted = u.sortCol === ci ? (u.sortDir > 0 ? ' ↑' : ' ↓') : '';
+      html += '<th data-thcol="' + ci + '"><div class="th-in"><span class="th-name" title="' + esc(l.headers[ci]) + '">' + esc(l.headers[ci]) + sorted + '</span>' +
+        '<span class="type-dot">' + typeDot(l.types[ci]) + '</span>' +
+        '<button class="funnel' + (fc ? ' on' : '') + '" data-act="hdr-menu" data-col="' + ci + '">▾</button></div></th>';
+    });
+    html += '</tr></thead><tbody>';
+
+    if (!pageIdx.length) {
+      html += '<tr><td colspan="' + (cols.length + 2) + '" style="text-align:center;color:#7d8794;height:120px;white-space:normal">当前条件下没有数据，请在右侧调整筛选条件</td></tr>';
+    }
+    pageIdx.forEach(function (ri) {
+      var row = l.rows[ri];
+      var key = c.keys[ri];
+      var inPool = ps.has(key);
+      var isSel = sel.indexOf(ri) >= 0;
+      html += '<tr class="' + (isSel ? 'sel ' : '') + (inPool ? 'in-pool' : '') + '" data-row="' + ri + '">';
+      html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + ri + '"' + (isSel ? ' checked' : '') + '></td>';
+      html += '<td class="c-key"><div class="key-cell">' +
+        (inPool ? '<i class="pool-flag" title="已在抽样集">✓</i>' : '') +
+        '<span title="' + esc(key) + '">' + esc(key) + '</span></div></td>';
+      cols.forEach(function (ci) {
+        var v = row[ci];
+        var t = l.types[ci];
+        var cls = t === 'number' ? 'num' : (ci === 0 ? 'mono' : '');
+        var disp = t === 'number' ? C.fmtCell(v, t) : (v == null ? '' : String(v));
+        html += '<td class="' + cls + '" title="' + esc(disp) + '">' + esc(disp) + '</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table></div>';
+
+    html += '<div class="pager">' +
+      '<span>共 <b>' + nf(total) + '</b> 行 · 第 ' + u.page + '/' + pages + ' 页</span>' +
+      '<button class="btn sm" data-act="page" data-p="' + (u.page - 1) + '"' + (u.page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<button class="btn sm" data-act="page" data-p="' + (u.page + 1) + '"' + (u.page >= pages ? ' disabled' : '') + '>下一页</button>' +
+      '<div class="spacer"></div>' +
+      '<span>每页</span><select id="pageSize">' +
+      [50, 100, 200, 500].map(function (n) { return '<option value="' + n + '"' + (n === u.pageSize ? ' selected' : '') + '>' + n + '</option>'; }).join('') +
+      '</select>' +
+      '</div>';
+
+    var sc0 = $('#tableWrap');
+    var keepTop = sc0 ? sc0.scrollTop : 0;
+    stage.innerHTML = html;
+    var sc = $('#tableWrap');
+    if (sc) {
+      sc.scrollTop = keepTop;
+      if (keepTop > 0 && sc.scrollTop !== keepTop) {
+        requestAnimationFrame(function () {
+          var s2 = $('#tableWrap');
+          if (s2) s2.scrollTop = keepTop;
+        });
+      }
+    }
+  }
+
+  /* ============================================================
+   * 渲染：筛选面板
+   * ============================================================ */
+  function condText(l, c) {
+    var name = c.col === -1 ? 'PwC编号' : l.headers[c.col];
+    if (NIL_OPS[c.op]) return '<span class="col">' + esc(name) + '</span> <span class="op">' + (OPLABEL[c.op]) + '</span>';
+    if (c.op === 'between') {
+      return '<span class="col">' + esc(name) + '</span> <span class="op">介于</span> <span class="val">' + esc(c.v) + ' ~ ' + esc(c.v2) + '</span>';
+    }
+    return '<span class="col">' + esc(name) + '</span> <span class="op">' + (OPLABEL[c.op] || c.op) + '</span> <span class="val">' + esc(c.v) + '</span>';
+  }
+
+  function autoGroupName(l) {
+    var cs = (l.filters.conds || []).filter(function (c) { return c.on !== false; });
+    if (!cs.length) return '';
+    return cs.map(function (c) {
+      var nm = c.col === -1 ? 'PwC编号' : l.headers[c.col];
+      if (NIL_OPS[c.op]) return nm + OPLABEL[c.op];
+      if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
+      return nm + OPLABEL[c.op] + String(c.v).slice(0, 12);
+    }).join(' + ').slice(0, 28);
+  }
+
+  function renderPanelFilter() {
+    var l = active();
+    var panel = $('#panelFilter');
+    if (!l) { panel.innerHTML = '<div class="panel-head">筛选与筛选组</div><div class="panel-body"><div class="empty-hint">选择清单后可筛选。</div></div>'; return; }
+    var fv = filteredVouchers(l);
+    var conds = l.filters.conds || [];
+    var glib = S.glib;
+    if (!glib.groups) glib.groups = [];
+    if (!glib.cats) glib.cats = [];
+
+    var html = '<div class="panel-head">筛选与筛选组<button class="icon-btn" data-act="reset-filter" title="清空全部筛选">⟲</button></div>';
+    html += '<div class="panel-body flexcol">';
+
+    /* ---- 条件卡：条件 + 添加 + 保存条，一体 ---- */
+    html += '<div class="fcard"><div class="fcard-head">当前筛选条件' +
+      '<span class="right"><button class="btn sm ghost" data-act="toggle-logic">' + (l.filters.logic === 'OR' ? '任一满足 ▾' : '全部满足 ▾') + '</button></span></div>';
+    html += '<div class="fcard-body">';
+    if (!conds.length) {
+      html += '<div class="cond-empty">还没有条件。可点表头的 <b>▾</b> 选择值，或点下方「添加条件」。</div>';
+    } else {
+      html += '<div class="cond-list">' + conds.map(function (cd, i) {
+        return '<div class="cond' + (cd.on === false ? ' off' : '') + '">' +
+          '<input class="cbox" type="checkbox" data-act="toggle-cond" data-i="' + i + '"' + (cd.on === false ? '' : ' checked') + '>' +
+          '<div class="txt">' + condText(l, cd) + '</div>' +
+          '<button class="del" data-act="del-cond" data-i="' + i + '" title="删除">×</button></div>';
+      }).join('') + '</div>';
+    }
+
+    var d = S.ui.draftCond;
+    if (!S.ui.addOpen) {
+      html += '<button class="add-toggle" data-act="toggle-add">＋ 添加条件</button>';
+    } else {
+      if (d.col == null) d.col = -1;
+      var colOpts = '<option value="-1"' + (d.col === -1 ? ' selected' : '') + '>PwC编号</option>' +
+        l.headers.map(function (h, i) { return '<option value="' + i + '"' + (d.col === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('');
+      var type = d.col === -1 ? 'text' : l.types[d.col];
+      var ops = opsFor(type);
+      if (!d.op) d.op = ops[0][0];
+      var opOpts = ops.map(function (o) { return '<option value="' + o[0] + '"' + (d.op === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+      html += '<div class="cond-add">' +
+        '<select id="condCol" data-act="draft-col">' + colOpts + '</select>' +
+        '<div class="row2"><select id="condOp" data-act="draft-op" style="flex:1">' + opOpts + '</select></div>' +
+        '<div id="condValWrap">' + condValInputs(type, d) + '</div>' +
+        '<div class="row2"><button class="btn sm" data-act="add-cond" style="flex:1">添加</button>' +
+        '<button class="btn sm ghost" data-act="toggle-add">收起</button></div></div>';
+    }
+    html += '</div>';
+
+    /* 保存条：贴在条件卡底部 */
+    var cats = glib.cats.slice();
+    var curCat = S.ui.groupCat === null ? (cats[0] || '') : S.ui.groupCat;
+    var catOpts = cats.map(function (c2) { return '<option value="' + esc(c2) + '"' + (curCat === c2 ? ' selected' : '') + '>' + esc(c2) + '</option>'; }).join('') +
+      '<option value="__new__"' + (curCat === '__new__' ? ' selected' : '') + '>＋ 新建分组…</option>' +
+      '<option value=""' + (!curCat ? ' selected' : '') + '>（未分组）</option>';
+    var auto = autoGroupName(l);
+    html += '<div class="savebar"><div class="lbl">存为筛选组 <span style="font-weight:400;color:#a08a63">（全局，所有清单可用）</span></div>' +
+      '<div class="srow2"><input id="groupName" placeholder="' + esc(auto || '命名，如 应收账款-银付') + '" value="' + esc(S.ui.groupName) + '">' +
+      '<select id="groupCat" data-act="pick-cat">' + catOpts + '</select></div>' +
+      '<div class="srow2" style="margin-bottom:0"><button class="btn primary" style="flex:1" data-act="save-group">保存为新组</button>' +
+      '<select id="groupOver" data-act="overwrite-group" title="用当前条件覆盖某个已有组"><option value="">覆盖已有组…</option>' +
+      glib.groups.map(function (g) { return '<option value="' + g.id + '">' + esc((g.cat ? g.cat + ' / ' : '') + g.name) + '</option>'; }).join('') +
+      '</select></div></div>';
+    html += '</div>';
+
+    /* 命中 */
+    var pct = l.rows.length ? (fv.stats.rowCount / l.rows.length * 100) : 0;
+    html += '<div class="hit-box" style="margin-top:9px;flex:0 0 auto"><span>命中 <b>' + nf(fv.stats.rowCount) + '</b> 行 · <b>' + nf(fv.stats.voucherCount) + '</b> 凭证</span>' +
+      '<span style="font-size:11.5px;opacity:.8">' + pct.toFixed(1) + '%</span></div>';
+
+    /* 筛选组库：占下半屏，自己滚 */
+    var q = (S.ui.glibQuery || '').toLowerCase();
+    var list = glib.groups.filter(function (g) {
+      if (!q) return true;
+      var hay = (g.name + ' ' + (g.cat || '') + ' ' + (g.conds || []).map(function (n) { return n.colName; }).join(' ')).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    var byCat = {};
+    list.forEach(function (g) {
+      var c2 = g.cat || '';
+      (byCat[c2] = byCat[c2] || []).push(g);
+    });
+    var catOrder = cats.filter(function (c2) { return byCat[c2]; });
+    if (byCat['']) catOrder.push('');
+    Object.keys(byCat).forEach(function (c2) { if (catOrder.indexOf(c2) < 0) catOrder.push(c2); });
+
+    html += '<div class="lib-wrap"><div class="pblock-title">筛选组库' +
+      '<span class="hint">' + (q ? list.length + ' / ' + glib.groups.length : '全局 ' + glib.groups.length) + ' 个</span>' +
+      '<span class="right"><button class="btn sm ghost" data-act="new-cat">＋ 分组</button></span></div>';
+    html += '<div class="lib-search"><input id="glibQ" placeholder="搜索组名 / 分组 / 列名" value="' + esc(S.ui.glibQuery) + '">' +
+      (q ? '<button class="btn sm ghost" data-act="glib-clear">清除</button>' : '') + '</div>';
+    html += '<div class="lib-scroll">';
+    if (!glib.groups.length) {
+      html += '<div class="cond-empty">还没有筛选组。把当前条件命名后点「保存为新组」，之后在任何清单下都能直接套用。</div>';
+    } else if (!list.length) {
+      html += '<div class="cond-empty">没有匹配「' + esc(S.ui.glibQuery) + '」的组。</div>';
+    } else {
+      catOrder.forEach(function (c2) {
+        var arr = byCat[c2];
+        var fold = !!S.ui.glibFold[c2 || '__none__'];
+        html += '<div class="grp"><div class="grp-h" data-act="glib-fold" data-c="' + esc(c2 || '__none__') + '">' +
+          (fold ? '▸ ' : '▾ ') + esc(c2 || '未分组') + ' <span class="cnt">' + arr.length + '</span>' +
+          '<span class="right">' + (c2 ? '<button class="icon-btn" data-act="del-cat" data-c="' + esc(c2) + '" title="删除分组（组会移到未分组）">×</button>' : '') + '</span></div>';
+        if (fold) return;
+        arr.forEach(function (g) {
+          var desc = (g.conds || []).map(function (n) { return n.colName ? n.colName + ' ' + (OPLABEL[n.op] || n.op) + (NIL_OPS[n.op] ? '' : ' ' + n.v) : 'PwC编号 ' + (OPLABEL[n.op] || n.op) + (NIL_OPS[n.op] ? '' : ' ' + n.v); }).join('；');
+          var missN = (g.conds || []).filter(function (n) { return n.colName && l.headers.indexOf(n.colName) < 0; }).length;
+          html += '<div class="gi"><div class="gi-t"><span class="nm" title="' + esc(g.name) + '">' + esc(g.name) + '</span>' +
+            (missN ? '<span class="tag warn" title="当前清单没有这些列，应用时会被跳过">缺 ' + missN + ' 列</span>' : '') +
+            (g.logic === 'OR' ? '<span class="tag">OR</span>' : '') +
+            '<button class="btn sm ghost" data-act="apply-group" data-id="' + g.id + '" title="应用这组条件">应用</button>' +
+            '<button class="icon-btn" data-act="del-group" data-id="' + g.id + '" title="删除">×</button></div>' +
+            '<div class="gi-d">' + esc(desc.slice(0, 78)) + '</div></div>';
+        });
+        html += '</div>';
+      });
+    }
+    html += '</div></div>';
+
+    html += '</div>';
+    panel.innerHTML = html;
+  }
+
+  function condPlainPlain(l, c) {
+    var nm = c.col === -1 ? 'PwC编号' : (l.headers[c.col] || c.colName || '');
+    if (NIL_OPS[c.op]) return nm + OPLABEL[c.op];
+    if (c.op === 'between') return nm + ' ' + c.v + '~' + c.v2;
+    return nm + ' ' + (OPLABEL[c.op] || c.op) + ' ' + c.v;
+  }
+
+  /* ---- 筛选组：条件按列名存取，跨清单可用 ---- */
+  function condsNamed(l) {
+    return (l.filters.conds || []).map(function (cd) {
+      return {
+        colName: cd.col === -1 ? '' : (l.headers[cd.col] || ''),
+        op: cd.op, v: cd.v, v2: cd.v2, on: cd.on !== false
+      };
+    });
+  }
+
+  function condsApply(l, named) {
+    var out = [], miss = [];
+    (named || []).forEach(function (n) {
+      var ci = -1;
+      if (n.colName) {
+        ci = l.headers.indexOf(n.colName);
+        if (ci < 0) { miss.push(n.colName); return; }
+      }
+      out.push({ col: ci, op: n.op, v: n.v, v2: n.v2, on: n.on !== false });
+    });
+    return { conds: out, miss: miss };
+  }
+
+  function condValInputs(type, d) {
+    if (NIL_OPS[d.op]) return '<div style="font-size:11.5px;color:#7d8794;padding:2px 2px 6px">无需填值</div>';
+    if (d.op === 'between') {
+      var t2 = type === 'number' ? 'number' : 'text';
+      return '<div class="row2"><input id="condV1" type="' + t2 + '" placeholder="下限" value="' + esc(d.v1) + '">' +
+        '<input id="condV2" type="' + t2 + '" placeholder="上限" value="' + esc(d.v2) + '"></div>';
+    }
+    if (d.op === 'in' || d.op === 'nin') {
+      return '<input id="condVIn" placeholder="多个值用逗号分隔" value="' + esc(d.vIn) + '">';
+    }
+    var t3 = type === 'number' ? 'number' : (type === 'date' ? 'text' : 'text');
+    return '<input id="condV1" type="' + t3 + '" placeholder="' + (type === 'date' ? 'YYYY-MM-DD' : '值') + '" value="' + esc(d.v1) + '">';
+  }
+
+  /* ============================================================
+   * 渲染：抽凭页
+   * ============================================================ */
+  function population(l) {
+    var c = ensureDerived(l);
+    if (S.sm.scope === 'all') {
+      return { vouchers: c.voucherList, rows: l.rows.length, stats: c.stats };
+    }
+    var fv = filteredVouchers(l);
+    return { vouchers: fv.vouchers, rows: fv.stats.rowCount, stats: fv.stats };
+  }
+
+  function coverageMonths() {
+    return S.sm.months;
+  }
+
+  function currentDraw(l) {
+    var pop = population(l);
+    var months = S.sm.coverage ? coverageMonths() : null;
+    var ex = S.sm.excludePool ? poolSet(l) : new Set();
+    var seed = S.sm.seed || '__preview__';
+    return C.drawVouchers({
+      vouchers: pop.vouchers,
+      n: S.sm.n,
+      months: months,
+      minPerMonth: S.sm.minPerMonth,
+      seed: seed,
+      excludeKeys: ex
+    });
+  }
+
+  function renderStageSample() {
+    var l = active();
+    var stage = $('#stageSample');
+    if (!l) {
+      stage.innerHTML = '<div class="blank"><div class="ico">◈</div><b>还没有可抽凭的清单</b><div class="steps">请先在「数据与筛选」上传清单</div>' +
+        '<button class="btn primary" data-act="add-list">上传清单</button></div>';
+      return;
+    }
+    var pop = population(l);
+    var c = ensureDerived(l);
+    var ex = poolSet(l);
+    var avail = pop.vouchers.filter(function (v) { return !(S.sm.excludePool && ex.has(v.key)); });
+    if (S.sm.months == null) S.sm.months = pop.stats.months.slice();
+    var dr = currentDraw(l);
+    var alloc = {};
+    dr.byMonth.forEach(function (b) { alloc[b.month] = b; });
+    var willDraw = dr.picked.length;
+
+    var html = '<div class="sample-scroll">';
+
+    // 1 范围
+    html += '<div class="card"><div class="card-title"><span class="step">1</span>抽样范围<span class="right">抽凭以 PwC 编号为单位，一个凭证的全部行一起进入样本</span></div>';
+    html += '<div class="radio-row">' +
+      '<div class="radio-card' + (S.sm.scope === 'filtered' ? ' on' : '') + '" data-act="scope" data-v="filtered">' +
+      '<div><div class="big">' + nf(pop.stats.voucherCount) + '</div><div class="sub">当前筛选结果的凭证</div></div></div>' +
+      '<div class="radio-card' + (S.sm.scope === 'all' ? ' on' : '') + '" data-act="scope" data-v="all">' +
+      '<div><div class="big">' + nf(c.stats.voucherCount) + '</div><div class="sub">全部数据的凭证</div></div></div>' +
+      '</div>';
+    html += '<div class="field" style="margin-top:10px;margin-bottom:0"><span class="note">' +
+      (S.sm.scope === 'filtered' ? '使用「数据与筛选」页当前的筛选结果（' + nf(pop.rows) + ' 行）。改完筛选再回来即可。' : '忽略筛选，从整份清单抽。') +
+      (S.sm.excludePool && (pop.vouchers.length - avail.length) > 0 ? ' · 已排除抽样集中已有的 ' + nf(pop.vouchers.length - avail.length) + ' 个凭证' : '') +
+      '</span></div></div>';
+
+    // 2 数量
+    html += '<div class="card"><div class="card-title"><span class="step">2</span>抽凭数量<span class="right">可抽 ' + nf(avail.length) + ' 个凭证</span></div>';
+    html += '<div class="field"><label>凭证个数</label>' +
+      '<input type="number" id="smN" min="1" step="1" value="' + S.sm.n + '">' +
+      '<div class="n-chips">' + [5, 10, 15, 20, 30, 50].map(function (n) {
+        return '<button class="btn sm" data-act="quick-n" data-n="' + n + '">' + n + '</button>';
+      }).join('') + '</div></div>';
+
+    // 3 月份覆盖
+    var months = pop.stats.months;
+    html += '<div class="card"><div class="card-title"><span class="step">3</span>月份覆盖' +
+      '<span class="right">' + (months.length ? months.length + ' 个月份可选' : '未设置月份来源') + '</span></div>';
+    html += '<div class="field" style="margin-bottom:8px"><label class="switch"><input type="checkbox" id="smCover"' + (S.sm.coverage ? ' checked' : '') + ' data-act="toggle-cover">' +
+      '<span class="track"></span><span style="font-size:12px;color:#1c2430;font-weight:600">尽量覆盖所有月份</span></label>' +
+      '<span class="note">勾选后可指定月份，并在每月之间分配名额</span></div>';
+    if (S.sm.coverage) {
+      if (!months.length) {
+        html += '<div class="diag-msg warn">当前清单没有可识别的月份（序号无法定位月份）。请在清单设置里指定「月份来源」列。</div>';
+      } else {
+        html += '<div class="chips" style="margin-bottom:8px">' + months.map(function (m) {
+          var on = (S.sm.months || []).indexOf(m) >= 0;
+          var cnt = 0;
+          pop.vouchers.forEach(function (v) { if (v.month === m) cnt++; });
+          return '<button class="mchip' + (on ? ' on' : '') + (cnt ? '' : ' empty') + '" data-act="cover-month" data-m="' + m + '">' +
+            C.monthShort(m) + '<em>' + cnt + '</em></button>';
+        }).join('') + '</div>';
+        html += '<div class="field" style="margin-bottom:8px"><label>每月最少</label>' +
+          '<input type="number" id="smMin" min="0" step="1" value="' + S.sm.minPerMonth + '"><span class="unit">个凭证</span>' +
+          '<button class="btn sm" data-act="cover-month-all">全选月份</button></div>';
+        html += '<div class="alloc-line">' + allocText(dr) + allocBars(dr) + '</div>';
+      }
+    }
+    html += '</div>';
+
+    // 4 抽样明细字段
+    var fields = ensureFields(l);
+    var si = sampleItems(l);
+    html += '<div class="card"><div class="card-title"><span class="step">4</span>抽样明细字段' +
+      '<span class="right">导出「底稿粘贴」页按这个顺序出列</span></div>';
+    html += '<div class="fld-list">' + fields.map(function (fi, k) {
+      return '<span class="fld"><b>' + (k + 1) + '</b>' + esc(fieldName(l, fi)) +
+        '<button class="fbtn" data-act="fld-up" data-i="' + k + '" title="前移"' + (k === 0 ? ' disabled' : '') + '>‹</button>' +
+        '<button class="fbtn" data-act="fld-down" data-i="' + k + '" title="后移"' + (k === fields.length - 1 ? ' disabled' : '') + '>›</button>' +
+        '<button class="fbtn fdel" data-act="fld-del" data-i="' + k + '" title="移除">×</button></span>';
+    }).join('') + '</div>';
+
+    var cands = [{ i: -1, n: 'PwC编号' }, { i: -2, n: '序号' }]
+      .filter(function (o) { return fields.indexOf(o.i) < 0; })
+      .concat(l.headers.map(function (h, i) { return { i: i, n: h }; }).filter(function (o) { return fields.indexOf(o.i) < 0; }));
+    html += '<div class="fld-add"><select id="fldSel">' +
+      (cands.length ? cands.map(function (o) { return '<option value="' + o.i + '">' + esc(o.n) + '</option>'; }).join('') : '<option value="">（已全部添加）</option>') +
+      '</select><button class="btn sm" data-act="fld-add"' + (cands.length ? '' : ' disabled') + '>＋ 添加字段</button>' +
+      '<button class="btn sm ghost" data-act="fld-default">常用组合</button></div>';
+
+    if (si.items.length) {
+      var pv = si.items.slice(0, 3);
+      html += '<div class="fld-preview"><table><thead><tr>' +
+        fields.map(function (fi) { return '<th>' + esc(fieldName(l, fi)) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + pv.map(function (it) {
+          return '<tr>' + fields.map(function (fi) {
+            var v = fieldValue(l, it, fi, si.dCol, si.cCol);
+            var num = typeof v === 'number';
+            var disp = num ? C.fmtCell(v, 'number') : String(v == null ? '' : v);
+            return '<td class="' + (num ? 'num' : '') + '" title="' + esc(disp) + '">' + esc(disp) + '</td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+      html += '<div class="field" style="margin:6px 0 0"><span class="note">预览前 3 条 · 借方/贷方取整张凭证合计，其余字段取该凭证第一条分录 · 数量 ' + si.items.length + ' 条</span></div>';
+    } else {
+      html += '<div class="cond-empty" style="margin-top:2px">抽样集为空，抽凭后可在这里预览。</div>';
+    }
+    html += '</div>';
+
+    // 5 高级
+    html += '<div class="card"><div class="card-title"><span class="step">5</span>其他设置</div>';
+    html += '<div class="field" style="margin-bottom:8px"><label>随机种子</label>' +
+      '<input type="text" id="smSeed" placeholder="留空＝每次不同" value="' + esc(S.sm.seed) + '" style="width:130px">' +
+      '<button class="btn sm" data-act="seed-fill">用当前时间</button><span class="note">填同样的种子可复现同一结果</span></div>';
+    html += '<div class="field" style="margin-bottom:0"><label class="switch"><input type="checkbox" id="smExclude"' + (S.sm.excludePool ? ' checked' : '') + ' data-act="toggle-exclude">' +
+      '<span class="track"></span><span style="font-size:12px">跳过抽样集中已有的凭证</span></label>' +
+      '<span class="note">分批补充抽样时保持开启</span></div>';
+    html += '</div>';
+
+    // 5 执行
+    var emptyTip = '';
+    if (!pop.vouchers.length) {
+      emptyTip = '<div class="diag-msg err">当前抽样范围没有凭证。请回到「数据与筛选」放宽条件，或把抽样范围切换为「全部数据」。</div>';
+    } else if (!avail.length) {
+      emptyTip = '<div class="diag-msg warn">范围内 ' + nf(pop.vouchers.length) + ' 个凭证都已在抽样集中。可以关闭下方「跳过抽样集中已有的凭证」，或切换抽样范围后再抽。</div>';
+    }
+    html += '<div class="card" style="padding:12px 14px">' + emptyTip + '<div class="run-bar">' +
+      '<button class="btn primary lg" data-act="run-sample"' + (avail.length ? '' : ' disabled') + '>确认抽凭</button>' +
+      '<div class="tip">' + (avail.length ?
+        ('将从 <b>' + nf(avail.length) + '</b> 个可抽凭证中抽取 <b>' + nf(willDraw) + '</b> 个' +
+          (S.sm.coverage && months.length ? '，覆盖 ' + (S.sm.months || []).length + ' 个月份' : '') +
+          '，结果追加到右侧抽样集。') : '当前没有可抽的凭证。') +
+      '</div></div>' +
+      (avail.length && dr.warnings.length ? '<div class="diag-msg warn" style="margin-top:10px">' + dr.warnings.map(esc).join('<br>') + '</div>' : '') +
+      '</div>';
+
+    // 结果
+    var last = S.lastRun[l.id];
+    if (!last && (l.batches || []).length) last = { batchId: l.batches[l.batches.length - 1].id };
+    if (last) {
+      var batch = (l.batches || []).filter(function (b) { return b.id === last.batchId; })[0];
+      if (batch) {
+        html += '<div class="card"><div class="card-title"><span class="step">✓</span>本次抽凭结果' +
+          '<span class="right">' + timeLabel(batch.at) + ' · 种子 ' + esc(batch.seed) + '</span></div>';
+        html += '<div class="field" style="margin-bottom:8px">' +
+          '<span class="chip acc">抽中 <b>' + nf(batch.keys.length) + '</b> 个凭证</span>' +
+          '<span class="chip">合计 <b>' + nf(batch.rows) + '</b> 行</span>' +
+          (batch.coverage ? '<span class="chip">覆盖 <b>' + (batch.months || []).length + '</b> 个月</span>' : '') +
+          '<div class="spacer" style="flex:1"></div>' +
+          '<button class="btn sm" data-act="view-batch" data-id="' + batch.id + '">查看明细</button>' +
+          '<button class="btn sm danger" data-act="undo-batch" data-id="' + batch.id + '">撤销本次</button>' +
+          '</div>';
+        html += resultFieldsTable(l, batch.keys);
+        html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页完全一致 · 借方/贷方为整张凭证合计，其余字段取该凭证第一条分录</span></div>';
+        html += '</div>';
+      }
+    }
+
+    // 批次历史
+    var bs = (l.batches || []).slice().reverse();
+    html += '<div class="card"><div class="card-title">抽凭批次<span class="right">' + bs.length + ' 次</span></div>';
+    if (!bs.length) html += '<div class="cond-empty">还没有抽凭记录。</div>';
+    else {
+      html += '<div class="batch-list">' + bs.slice(0, 12).map(function (b) {
+        return '<div class="batch-item"><div class="bt-main">' +
+          '<div class="bt-t">' + esc(b.name || '抽凭') + ' · ' + b.keys.length + ' 凭证 / ' + nf(b.rows) + ' 行</div>' +
+          '<div class="bt-s">' + timeLabel(b.at) + ' · 种子 ' + esc(b.seed) + (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 月' : ' · 随机') + '</div>' +
+          '</div>' +
+          '<button class="btn sm ghost" data-act="view-batch" data-id="' + b.id + '">查看</button>' +
+          '<button class="btn sm ghost danger" data-act="undo-batch" data-id="' + b.id + '">撤销</button></div>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
+
+    html += '</div>';
+    stage.innerHTML = html;
+  }
+
+  function allocText(dr) {
+    if (!dr.byMonth.length) return '<span class="warn">无可分配数据</span>';
+    var parts = dr.byMonth.map(function (b) {
+      return C.monthShort(b.month) + ' <b>' + b.alloc + '</b><span style="color:#9aa3ae">/' + b.pop + '</span>';
+    });
+    var total = dr.byMonth.reduce(function (a, b) { return a + b.alloc; }, 0);
+    return '<div>分配预览：' + parts.join(' · ') + '</div><div style="color:#7d8794">合计 <b>' + total + '</b> 个凭证</div>';
+  }
+
+  function allocBars(dr) {
+    if (!dr.byMonth.length) return '';
+    var max = Math.max.apply(null, dr.byMonth.map(function (b) { return Math.max(b.pop, 1); }));
+    return '<div class="alloc-bars">' + dr.byMonth.map(function (b) {
+      var h1 = Math.round(b.pop / max * 30), h2 = Math.round(b.alloc / max * 30);
+      return '<div class="alloc-bar" style="height:' + Math.max(h1, 2) + 'px" title="' + b.month + ' 共 ' + b.pop + ' 个，抽 ' + b.alloc + ' 个">' +
+        '<i style="height:' + Math.max(h2, 1) + 'px"></i></div>';
+    }).join('') + '</div>';
+  }
+
+  /** 本次抽凭结果表：列由「抽样明细字段」决定 */
+  function resultFieldsTable(l, keys) {
+    var res = sampleItems(l, keys);
+    var flds = ensureFields(l);
+    var hasNo = flds.indexOf(-2) >= 0;
+    var list = res.items.slice(0, 30);
+    var html = '<div class="res-scroll"><table class="res-table"><thead><tr>';
+    if (!hasNo) html += '<th style="width:34px">#</th>';
+    html += flds.map(function (fi) {
+      var num = (fi >= 0 && l.types[fi] === 'number') || fi === res.dCol || fi === res.cCol;
+      return '<th' + (num ? ' class="num"' : '') + '>' + esc(fieldName(l, fi)) + '</th>';
+    }).join('');
+    html += '<th style="width:44px"></th></tr></thead><tbody>';
+    list.forEach(function (it, i) {
+      html += '<tr>';
+      if (!hasNo) html += '<td>' + (i + 1) + '</td>';
+      html += flds.map(function (fi) {
+        var v = fieldValue(l, it, fi, res.dCol, res.cCol);
+        var isNum = typeof v === 'number';
+        var disp = isNum ? C.fmtCell(v, 'number') : String(v == null ? '' : v);
+        if (isNum) return '<td class="num" title="' + esc(disp) + '">' + esc(disp) + '</td>';
+        return '<td title="' + esc(disp) + '"><span class="ell' + (fi === -1 ? ' ell-k' : '') + '">' + esc(disp) + '</span></td>';
+      }).join('');
+      html += '<td><span class="exp" data-act="view-voucher" data-k="' + esc(it.p.key) + '">明细</span></td></tr>';
+    });
+    if (keys.length > 30) {
+      html += '<tr><td colspan="' + (flds.length + (hasNo ? 1 : 2)) + '" style="color:#7d8794;text-align:center">另有 ' + (keys.length - 30) + ' 个凭证，见右侧抽样集</td></tr>';
+    }
+    return html + '</tbody></table></div>';
+  }
+
+  /* ============================================================
+   * 渲染：抽样集
+   * ============================================================ */
+  function previewInfo(l) {
+    if (l._pv && l._pv.sig === l.headers.join('|')) return l._pv;
+    var s = C.findCol(l.headers, C.PATTERNS.summary);
+    if (s < 0) s = C.findCol(l.headers, C.PATTERNS.subject);
+    if (s < 0) s = 1;
+    var d = C.findCol(l.headers, C.PATTERNS.amountD);
+    var c = C.findCol(l.headers, C.PATTERNS.amountC);
+    if (d < 0 && c < 0) d = C.findCol(l.headers, C.PATTERNS.contract);
+    var info = { summary: s, dr: d, cr: c, sig: l.headers.join('|') };
+    l._pv = info;
+    return info;
+  }
+
+  function renderPanelPool() {
+    var l = active();
+    var panel = $('#panelPool');
+    if (!l) { panel.innerHTML = '<div class="panel-head">抽样集</div><div class="panel-body"><div class="empty-hint">选择清单后显示。</div></div>'; return; }
+    var c = ensureDerived(l);
+    var pool = l.pool || [];
+    var q = (S.ui.poolQuery || '').toLowerCase();
+    var items = pool.map(function (p) {
+      var v = c.byKey.get(p.key);
+      return { p: p, v: v };
+    }).filter(function (it) { return it.v; });
+    if (q) items = items.filter(function (it) { return it.p.key.toLowerCase().indexOf(q) >= 0; });
+
+    var byMonth = {};
+    items.forEach(function (it) {
+      var m = it.v.month || '__none__';
+      (byMonth[m] = byMonth[m] || []).push(it);
+    });
+    var monthKeys = Object.keys(byMonth).sort();
+    var rowsTotal = items.reduce(function (a, it) { return a + it.v.rows.length; }, 0);
+    var maxM = Math.max.apply(null, [1].concat(monthKeys.map(function (m) { return byMonth[m].length; })));
+    var pv = previewInfo(l);
+
+    var html = '<div class="panel-head">抽样集<span style="font-weight:400;color:#7d8794;font-size:11px">' + nf(pool.length) + ' 个凭证</span></div>';
+    html += '<div class="panel-body">';
+    html += '<div class="pool-stats"><div class="pool-stat"><div class="n">' + nf(pool.length) + '</div><div class="l">凭证数</div></div>' +
+      '<div class="pool-stat"><div class="n">' + nf(poolRows(l)) + '</div><div class="l">明细行数</div></div></div>';
+    html += '<div class="pool-search"><input id="poolQ" placeholder="搜索 PwC编号…" value="' + esc(S.ui.poolQuery) + '"></div>';
+
+    if (!pool.length) {
+      html += '<div class="cond-empty">抽样集是空的。<br>在「数据与筛选」勾选行加入，或在「抽凭」页执行抽凭。</div>';
+    } else if (!items.length) {
+      html += '<div class="cond-empty">没有匹配的凭证。</div>';
+    } else {
+      monthKeys.forEach(function (m) {
+        var arr = byMonth[m];
+        html += '<div class="pool-group"><div class="pool-group-head"><span>' + (m === '__none__' ? '未识别月份' : C.monthLabel(m)) + '</span>' +
+          '<span>' + arr.length + '</span><span class="bar"><i style="width:' + Math.round(arr.length / maxM * 100) + '%"></i></span></div>';
+        arr.forEach(function (it) {
+          var open = !!S.ui.poolOpen[it.p.key];
+          html += '<div class="pool-item' + (open ? ' open' : '') + '">' +
+            '<div class="pi-top"><button class="pi-x" data-act="pool-toggle" data-k="' + esc(it.p.key) + '" style="width:12px">' + (open ? '▾' : '▸') + '</button>' +
+            '<span class="pi-k" title="' + esc(it.p.key) + '">' + esc(it.p.key) + '</span>' +
+            '<span class="tag ' + (it.p.source === 'manual' ? 'manual' : 'rand') + '">' + (it.p.source === 'manual' ? '手选' : '抽中') + '</span>' +
+            '<span class="pi-n">' + it.v.rows.length + ' 行</span>' +
+            '<button class="pi-x" data-act="pool-del" data-k="' + esc(it.p.key) + '" title="移出抽样集">×</button></div>';
+          if (open) {
+            var body = it.v.rows.slice(0, 12).map(function (ri) {
+              var row = l.rows[ri];
+              var sum = row[pv.summary];
+              var amt = '', side = '';
+              if (pv.dr >= 0 && row[pv.dr] !== '' && row[pv.dr] != null) { amt = row[pv.dr]; side = '借'; }
+              else if (pv.cr >= 0 && row[pv.cr] !== '' && row[pv.cr] != null) { amt = row[pv.cr]; side = '贷'; }
+              return '<tr><td class="sm" title="' + esc(String(sum == null ? '' : sum)) + '">' + esc(String(sum == null ? '' : sum)) + '</td>' +
+                '<td class="num" title="' + side + '">' + (side ? '<i>' + side + '</i>' : '') + esc(C.fmtAmount(typeof amt === 'number' ? amt : Number(amt)) || (amt === '' ? '' : String(amt))) + '</td></tr>';
+            }).join('');
+            html += '<div class="pi-rows"><table class="mini-table"><thead><tr><th>摘要</th><th style="text-align:right">金额</th></tr></thead><tbody>' + body +
+              (it.v.rows.length > 12 ? '<tr><td colspan="2" style="color:#7d8794">… 共 ' + it.v.rows.length + ' 行</td></tr>' : '') +
+              '</tbody></table><div class="pi-more" data-act="view-voucher" data-k="' + esc(it.p.key) + '">查看完整凭证明细 →</div></div>';
+          }
+          html += '</div>';
+        });
+        html += '</div>';
+      });
+    }
+    html += '</div>';
+    html += '<div class="panel-foot"><button class="btn" data-act="export" ' + (pool.length ? '' : 'disabled') + '>导出样本 xlsx</button>' +
+      '<button class="btn danger" data-act="clear-pool" ' + (pool.length ? '' : 'disabled') + '>清空</button></div>';
+    panel.innerHTML = html;
+  }
+
+  /* ============================================================
+   * 汇总渲染
+   * ============================================================ */
+  function render() {
+    var app = $('#app');
+    app.setAttribute('data-tab', S.tab);
+    $$('.tabs button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === S.tab); });
+    renderTop();
+    renderSidebar();
+    renderStageData();
+    renderPanelFilter();
+    renderStageSample();
+    renderPanelPool();
+    closePopover();
+  }
+  var renderSoon = debounce(render, 16);
+
+  /* ============================================================
+   * 表头筛选浮层
+   * ============================================================ */
+  function closePopover() {
+    if (S.popover) { S.popover.remove(); S.popover = null; }
+  }
+
+  function openHeaderMenu(btn, ci) {
+    closePopover();
+    var l = active();
+    if (!l) return;
+    var u = lstate(l);
+    var col = ci;
+    var name = ci === -1 ? 'PwC编号' : l.headers[ci];
+    var type = ci === -1 ? 'text' : l.types[ci];
+
+    // 当前列已有的值筛选（in 条件）
+    var existing = (l.filters.conds || []).filter(function (c) { return c.col === ci && c.op === 'in'; })[0];
+    var selectedVals = existing ? String(existing.v).split(/[,，;；]/).map(function (s) { return s.trim(); }) : null;
+
+    // 统计当前(其他条件过滤后)的值分布
+    var baseIdx = filteredIdx(l);
+    var counts = {}, maxShow = 400, total = 0;
+    for (var i = 0; i < baseIdx.length; i++) {
+      var ri = baseIdx[i];
+      var v = ci === -1 ? l._c.keys[ri] : l.rows[ri][ci];
+      var s = (v == null ? '' : String(v));
+      if (s === '') s = '(空白)';
+      counts[s] = (counts[s] || 0) + 1;
+      total++;
+    }
+    var keys = Object.keys(counts).sort(function (a, b) {
+      if (type === 'number') return Number(a) - Number(b);
+      return a.localeCompare(b, 'zh-CN');
+    });
+    var shown = keys.slice(0, maxShow);
+
+    var pop = document.createElement('div');
+    pop.className = 'popover';
+    pop.innerHTML =
+      '<div class="pop-head">' + esc(name) + '<span class="ty">' + (type === 'number' ? '数值' : type === 'date' ? '日期' : '文本') + ' · ' + nf(keys.length) + ' 个值</span></div>' +
+      '<div class="pop-sec"><div class="lbl">排序</div><div class="sort-btns">' +
+      '<button class="btn" data-hm="sort-asc">升序 ↑</button><button class="btn" data-hm="sort-desc">降序 ↓</button>' +
+      '<button class="btn" data-hm="sort-clear">清除</button></div></div>' +
+      '<div class="pop-sec"><div class="lbl">按值筛选</div>' +
+      '<input class="val-search" id="hmSearch" placeholder="搜索值…">' +
+      '<div class="val-list" id="hmList">' + shown.map(function (k) {
+        return '<label class="val-item"><input type="checkbox" value="' + esc(k) + '"' + (selectedVals && selectedVals.indexOf(k) >= 0 ? ' checked' : '') + '>' +
+          '<span class="nm" title="' + esc(k) + '">' + esc(k) + '</span><span class="ct">' + nf(counts[k]) + '</span></label>';
+      }).join('') + '</div>' +
+      (keys.length > maxShow ? '<div style="font-size:10.5px;color:#9aa3ae;margin-top:3px">仅显示前 ' + maxShow + ' 个值，可用搜索定位</div>' : '') +
+      '</div>' +
+      '<div class="pop-sec"><div class="lbl">按条件筛选</div>' +
+      '<div style="display:flex;gap:4px"><select id="hmOp" style="flex:1;border:1px solid #cfd4dc;border-radius:4px;padding:3px;font-size:11.5px">' +
+      opsFor(type).map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<input id="hmVal" placeholder="值" style="flex:1;width:70px;border:1px solid #cfd4dc;border-radius:4px;padding:3px 5px;font-size:11.5px"></div>' +
+      '</div>' +
+      '<div class="pop-foot"><button class="btn" data-hm="clear">清除本列</button><button class="btn primary" data-hm="apply">应用</button></div>';
+
+    document.body.appendChild(pop);
+    S.popover = pop;
+    var r = btn.getBoundingClientRect();
+    var left = Math.min(r.left - 6, window.innerWidth - 270);
+    var top = r.bottom + 4;
+    if (top + pop.offsetHeight > window.innerHeight - 10) top = Math.max(8, r.top - pop.offsetHeight - 4);
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.top = top + 'px';
+
+    // 搜索过滤
+    var searchEl = $('#hmSearch', pop);
+    searchEl.addEventListener('input', function () {
+      var q = searchEl.value.trim().toLowerCase();
+      var list = $('#hmList', pop);
+      var ks = keys.filter(function (k) { return !q || k.toLowerCase().indexOf(q) >= 0; }).slice(0, maxShow);
+      list.innerHTML = ks.map(function (k) {
+        return '<label class="val-item"><input type="checkbox" value="' + esc(k) + '">' +
+          '<span class="nm" title="' + esc(k) + '">' + esc(k) + '</span><span class="ct">' + nf(counts[k]) + '</span></label>';
+      }).join('');
+    });
+
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-hm]');
+      if (!b) return;
+      var act = b.getAttribute('data-hm');
+      if (act === 'sort-asc' || act === 'sort-desc' || act === 'sort-clear') {
+        u.sortCol = act === 'sort-clear' ? null : ci;
+        u.sortDir = act === 'sort-desc' ? -1 : 1;
+        u.page = 1; closePopover(); render(); saveSoon(); return;
+      }
+      if (act === 'clear') {
+        l.filters.conds = l.filters.conds.filter(function (c) { return c.col !== ci; });
+        u.page = 1; closePopover(); render(); saveSoon(); return;
+      }
+      if (act === 'apply') {
+        var op = $('#hmOp', pop).value;
+        var raw = $('#hmVal', pop).value;
+        var boxes = $$('#hmList input[type=checkbox]', pop).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+        // 移除本列旧条件
+        l.filters.conds = l.filters.conds.filter(function (c) { return c.col !== ci; });
+        if (boxes.length) {
+          var realVals = boxes.map(function (v) { return v === '(空白)' ? '' : v; });
+          l.filters.conds.push({ col: ci, colName: name, op: 'in', v: realVals.join(','), on: true });
+        }
+        if (raw !== '' && op) {
+          if (op === 'between') {
+            var parts = raw.split(/[,，~]/);
+            l.filters.conds.push({ col: ci, colName: name, op: 'between', v: (parts[0] || '').trim(), v2: (parts[1] || '').trim(), on: true });
+          } else {
+            l.filters.conds.push({ col: ci, colName: name, op: op, v: raw, on: true });
+          }
+        }
+        u.page = 1;
+        closePopover(); render(); saveSoon();
+      }
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (S.popover && !S.popover.contains(e.target)) closePopover();
+  }, true);
+  document.addEventListener('scroll', function (e) {
+    if (S.popover && e.target && e.target.id === 'tableWrap') closePopover();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closePopover(); var ov = $('.overlay'); if (ov) ov.remove(); }
+  });
+
+  /* ============================================================
+   * 弹窗
+   * ============================================================ */
+  function modal(opts) {
+    var ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.innerHTML = '<div class="modal" style="width:' + (opts.width || 720) + 'px">' +
+      '<div class="modal-head"><h3>' + esc(opts.title) + '</h3>' +
+      (opts.sub ? '<span class="sub">' + esc(opts.sub) + '</span>' : '') +
+      '<button class="icon-btn" data-close>✕</button></div>' +
+      '<div class="modal-body">' + opts.body + '</div>' +
+      (opts.footer ? '<div class="modal-foot">' + opts.footer + '</div>' : '') +
+      '</div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov || e.target.closest('[data-close]')) ov.remove();
+    });
+    return ov;
+  }
+
+  function prompt2(title, label, value, cb) {
+    var ov = modal({
+      title: title, width: 420,
+      body: '<div class="form-row"><label>' + esc(label) + '</label><input type="text" id="p2v" value="' + esc(value || '') + '"></div>',
+      footer: '<div class="spacer"></div><button class="btn" data-close>取消</button><button class="btn primary" id="p2ok">确定</button>'
+    });
+    var inp = $('#p2v', ov);
+    inp.focus(); inp.select();
+    function ok() { var v = inp.value.trim(); if (!v) return; ov.remove(); cb(v); }
+    $('#p2ok', ov).addEventListener('click', ok);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+  }
+
+  function confirm2(title, msg, cb, danger) {
+    var ov = modal({
+      title: title, width: 440,
+      body: '<div style="font-size:13px;line-height:1.8">' + msg + '</div>',
+      footer: '<div class="spacer"></div><button class="btn" data-close>取消</button>' +
+        '<button class="btn ' + (danger ? 'danger' : 'primary') + '" id="c2ok">确定</button>'
+    });
+    $('#c2ok', ov).addEventListener('click', function () { ov.remove(); cb(); });
+  }
+
+  function loading(msg) {
+    var d = document.createElement('div');
+    d.className = 'loading-mask';
+    d.id = 'loadingMask';
+    d.innerHTML = '<div class="spinner"></div><div>' + esc(msg || '处理中…') + '</div>';
+    document.body.appendChild(d);
+    return function () { var m = $('#loadingMask'); if (m) m.remove(); };
+  }
+
+  /* ============================================================
+   * 导入向导
+   * ============================================================ */
+  async function pickFile() {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.xlsx,.csv';
+    inp.onchange = function () {
+      var f = inp.files[0];
+      if (f) handleFile(f);
+    };
+    inp.click();
+  }
+
+  async function handleFile(file) {
+    if (/\.xls$/i.test(file.name)) {
+      return toast('不支持 .xls 老格式，请先在 Excel 中另存为 .xlsx', 'err', 4200);
+    }
+    parseAndWizard(file);
+  }
+
+  async function parseAndWizard(file) {
+    var _t0 = (window.performance || Date).now();
+    var done = loading('正在读取 ' + file.name + '…');
+    try {
+      var w = { file: file, name: file.name.replace(/\.[^.]+$/, ''), headerRow: 0, monthMap: {}, key: { cols: [], sep: '&', trim: true, pad: 0, padCol: -1, periodCol: -1 }, monthCol: null };
+      if (/\.csv$/i.test(file.name)) {
+        var text = await file.text();
+        var rows = C.parseCsv(text);
+        w.rawRows = rows;
+        w.sheetNames = ['（CSV）'];
+        w.sheetName = '（CSV）';
+        w.isCsv = true;
+      } else {
+        var buf = await file.arrayBuffer();
+        var wb = await C.openXlsx(buf);
+        w.wb = wb;
+        w.sheetNames = wb.sheetNames;
+        var mask = document.getElementById('loadingMask');
+        var lastPaint = 0;
+        var prog = function (n, ratio) {
+          if (!mask || !mask.lastElementChild) return;
+          // 大表要读十几秒，必须让人看见它在动（每 8 万行刷一次，避免刷太勤）
+          if (n - lastPaint < 80000) return;
+          lastPaint = n;
+          mask.lastElementChild.textContent = '正在解析工作表…  已读 ' + nf(n) + ' 行' +
+            (ratio ? '（' + Math.round(ratio * 100) + '%）' : '');
+        };
+        var best = await wb.bestSheet(prog);
+        w.sheetName = best.name || wb.sheetNames[0];
+        w.rawRows = best.parsed.rows;
+        if (best.skipped) toast('前 ' + best.skipped + ' 张表没有数据，已自动使用「' + best.name + '」', 'warn', 3400);
+      }
+      done();
+      S.lastParse = { file: file.name, ms: Math.round((window.performance || Date).now() - _t0), rows: w.rawRows ? w.rawRows.length : 0, sheet: w.sheetName };
+      if (!w.rawRows || w.rawRows.length < 2) {
+        return toast('「' + (w.sheetName || '工作表') + '」里没有数据行（只有表头或全空）', 'err', 4000);
+      }
+      openWizard(w);
+    } catch (err) {
+      done();
+      console.error(err);
+      var msg = err && err.message ? err.message : String(err);
+      if (/Invalid string length|out of memory|Array buffer allocation|too large/i.test(msg) || err instanceof RangeError) {
+        msg = '文件太大，浏览器一次性解析失败。<br>办法：在 Excel 里按行拆成几份（<b>每份保留同一行表头</b>），先导第一份，再点清单上的 <b>⊕</b> 逐个追加，最后合并成一个清单。';
+        return modal({
+          title: '文件过大，解析失败', width: 520,
+          body: '<div style="font-size:12.5px;line-height:1.9">' + msg + '</div>',
+          footer: '<div class="spacer"></div><button class="btn primary" data-close>知道了</button>'
+        });
+      }
+      toast('读取失败：' + msg, 'err', 6000);
+    }
+  }
+
+  function wizardRows(w) {
+    var raw = w.rawRows.slice(w.headerRow);
+    var headers = (raw[0] || []).map(function (h, i) { return String(h == null || h === '' ? '列' + (i + 1) : h).trim(); });
+    var rows = [], rn = [];
+    for (var i = 1; i < raw.length; i++) {
+      var r = raw[i];
+      if (!r || !r.some(function (v) { return v !== '' && v != null; })) continue;
+      rows.push(r);
+      rn.push(i + w.headerRow + 1);
+    }
+    var cols = Math.max(headers.length, 1);
+    return { headers: headers, rows: rows, cols: cols, rn: rn };
+  }
+
+  /* ============================================================
+   * 追加数据（大文件拆分后合并：表头一致才允许）
+   * ============================================================ */
+  function readRawTable(file) {
+    return (async function () {
+      if (/\.csv$/i.test(file.name)) {
+        return { raw: C.parseCsv(await file.text()), sheet: 'CSV' };
+      }
+      var wb = await C.openXlsx(await file.arrayBuffer());
+      var best = await wb.bestSheet();          // 与新建导入同一套挑表逻辑：跳过封面/说明页
+      return { raw: best.parsed.rows, sheet: best.name };
+    })();
+  }
+
+  function tableFromRaw(raw) {
+    var headers = (raw[0] || []).map(function (h, i) { return String(h == null || h === '' ? '列' + (i + 1) : h).trim(); });
+    var rows = [], rn = [];
+    for (var i = 1; i < raw.length; i++) {
+      var r = raw[i];
+      if (!r || !r.some(function (v) { return v !== '' && v != null; })) continue;
+      rows.push(r); rn.push(i + 1);
+    }
+    return { headers: headers, rows: rows, rn: rn };
+  }
+
+  function headerDiff(t, g) {
+    var miss = t.filter(function (h) { return g.indexOf(h) < 0; });
+    var extra = g.filter(function (h) { return t.indexOf(h) < 0; });
+    var ok = t.length === g.length && t.every(function (h, i) { return h === g[i]; });
+    if (ok) return { ok: true };
+    var html = '<div><b>当前清单</b> ' + t.length + ' 列　·　<b>待合并文件</b> ' + g.length + ' 列</div>';
+    if (miss.length) html += '<div style="margin-top:6px;color:#b32222">缺列：' + miss.slice(0, 8).map(esc).join('、') + (miss.length > 8 ? ' 等 ' + miss.length + ' 列' : '') + '</div>';
+    if (extra.length) html += '<div style="margin-top:6px;color:#b32222">多列：' + extra.slice(0, 8).map(esc).join('、') + (extra.length > 8 ? ' 等 ' + extra.length + ' 列' : '') + '</div>';
+    if (!miss.length && !extra.length) html += '<div style="margin-top:6px;color:#b32222">列名相同，但顺序不一致</div>';
+    return { ok: false, html: html };
+  }
+
+  function appendData(l, fileIn) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.xlsx,.csv';
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      handleAppendFile(l, f);
+    };
+    if (fileIn) return handleAppendFile(l, fileIn);
+    inp.click();
+  }
+
+  function handleAppendFile(l, f) {
+    {
+      if (/\.xls$/i.test(f.name)) return toast('不支持 .xls 老格式，请先另存为 .xlsx', 'err', 4200);
+      var go = function () {
+        var done = loading('正在读取 ' + f.name + '…');
+        readRawTable(f).then(function (r) {
+          done();
+          var d = tableFromRaw(r.raw);
+          if (!d.rows.length) return toast('「' + (r.sheet || '工作表') + '」里没有数据行，无法合并', 'err', 4200);
+          var diff = headerDiff(l.headers, d.headers);
+          if (!diff.ok) {
+            modal({
+              title: '表头不一致，无法合并', width: 560,
+              body: '<div style="font-size:12.5px;line-height:1.9">' + diff.html +
+                '<div style="margin-top:12px;color:#7d8794">合并要求：列数相同、列名相同、顺序相同（列名首尾空格忽略）。<br>请把文件整理成与「' + esc(l.name) + '」相同的表头后再试。</div></div>',
+              footer: '<div class="spacer"></div><button class="btn primary" data-close>知道了</button>'
+            });
+            return;
+          }
+          confirm2('合并 ' + nf(d.rows.length) + ' 行？',
+            '文件：' + esc(f.name) + '<br>表头：' + d.headers.length + ' 列，与「' + esc(l.name) + '」一致 ✓<br>' +
+            '行数：' + nf(l.rows.length) + ' + ' + nf(d.rows.length) + ' = <b>' + nf(l.rows.length + d.rows.length) + '</b> 行<br>' +
+            '<span style="color:#7d8794">编号规则、月份映射、筛选条件、抽样集都沿用当前清单，不重算。</span>',
+            function () { doMerge(l, f, d); });
+        }).catch(function (e) {
+          done(); console.error(e);
+          toast('读取失败：' + (e.message || e), 'err', 5000);
+        });
+      };
+      go();
+    }
+  }
+
+  function doMerge(l, file, d) {
+    var n = l.headers.length;
+    var add = d.rows.map(function (r) { var o = r.slice(0, n); while (o.length < n) o.push(''); return o; });
+    if (!l.sources || !l.sources.length) {
+      l.sources = [{ name: l.fileName || l.name, at: l.importedAt || Date.now(), rows: l.rows.length }];
+    }
+    var si = l.sources.length;
+    l.sources.push({ name: file.name, at: Date.now(), rows: add.length });
+    if (!l.rowSrc || l.rowSrc.length !== l.rows.length) {
+      l.rowSrc = l.rows.map(function () { return 0; });
+    }
+    for (var j = 0; j < add.length; j++) l.rowSrc.push(si);
+    l.rows = l.rows.concat(add);
+    l.rowNos = (l.rowNos || []).concat(d.rn);
+    l._rowsDirty = true;
+    l._poolSet = null;
+    rebuildDerived(l);
+    S.lastRun[l.id] = null;
+    saveSoon();
+    render();
+    var st = ensureDerived(l).stats;
+    toast('已合并 ' + nf(add.length) + ' 行，「' + l.name + '」现有 ' + nf(l.rows.length) + ' 行 / ' + nf(st.voucherCount) + ' 个凭证（来源 ' + l.sources.length + ' 个文件）', 'ok', 3800);
+  }
+
+  function openWizard(w) {
+    var ov = modal({
+      title: '导入清单',
+      sub: w.file.name + ' · ' + (w.file.size / 1024).toFixed(0) + ' KB',
+      width: 940,
+      body: '<div id="wzBody"></div>',
+      footer: '<div class="note" id="wzFootNote"></div><div class="spacer"></div>' +
+        '<button class="btn" data-close>取消</button><button class="btn primary lg" id="wzOk">导入</button>'
+    });
+
+    function paint() {
+      var d = wizardRows(w);
+      if (!w.key.cols.length) {
+        var sg = C.suggestKey(d.headers);
+        w.key.cols = sg.cols.slice();
+        w.key.padCol = sg.padCol;
+        w.key.periodCol = -1;
+        w.preset = sg.preset;
+      }
+      if (w.monthCol === null) w.monthCol = C.suggestMonthCol(d.headers);
+
+      var html = '<div style="display:grid;grid-template-columns:1.05fr .95fr;gap:18px">';
+
+      /* 左列 */
+      html += '<div>';
+      html += '<div class="form-row"><label>清单名称</label><input type="text" id="wzName" value="' + esc(w.name) + '">' +
+        '<div class="help">上传后左侧列表显示这个名称，后续抽凭记录挂在它名下。</div></div>';
+      html += '<div class="form-2">';
+      html += '<div class="form-row"><label>工作表</label>' + (w.isCsv ? '<input type="text" value="CSV" disabled>' :
+        '<select id="wzSheet">' + w.sheetNames.map(function (s) { return '<option' + (s === w.sheetName ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>') + '</div>';
+      html += '<div class="form-row"><label>表头所在行</label><input type="number" id="wzHeader" min="1" value="' + (w.headerRow + 1) + '">' +
+        '<div class="help">默认第 1 行。</div></div>';
+      html += '</div>';
+
+      html += '<div class="form-row" style="margin-top:4px"><label>PwC 编号（唯一键）</label>' +
+        '<div class="preset-chips" style="margin-bottom:8px">' +
+        '<button class="preset-chip' + (w.preset === 'voucher' ? ' on' : '') + '" data-wz="preset" data-p="voucher">期间＋凭证类型＋凭证号</button>' +
+        '<button class="preset-chip' + (w.preset === 'contract' ? ' on' : '') + '" data-wz="preset" data-p="contract">合同编号</button>' +
+        '<button class="preset-chip' + (w.preset === 'custom' ? ' on' : '') + '" data-wz="preset" data-p="custom">自定义</button>' +
+        '</div>' +
+        '<div class="col-picker" id="wzCols">' + d.headers.map(function (h, i) {
+          var oi = w.key.cols.indexOf(i);
+          return '<label class="col-pick' + (oi >= 0 ? ' on' : '') + '"><input type="checkbox" data-col="' + i + '"' + (oi >= 0 ? ' checked' : '') + '>' +
+            '<span class="ord' + (oi >= 0 ? '' : ' none') + '">' + (oi >= 0 ? oi + 1 : '·') + '</span>' +
+            '<span class="nm">' + esc(h) + '</span><span class="ty">' + typeName(C.detectType(d.rows.slice(0, 300).map(function (r) { return r[i]; }))) + '</span></label>';
+        }).join('') + '</div>' +
+        (function () {
+          var order = w.key.cols.map(function (ci) { return d.headers[ci]; });
+          if (!order.length) return '<div class="keysum bad">尚未选择列</div>';
+          return '<div class="keysum">拼接顺序：' + order.map(function (h, i) {
+            return '<b>' + (i + 1) + '</b> ' + esc(h);
+          }).join(' <span>→</span> ') + '</div>';
+        })() +
+        '<div class="help">按勾选顺序用「' + (w.key.sep === '' ? '无分隔' : esc(w.key.sep)) + '」连接。一个编号对应一个凭证，凭证下可以有多行。</div>' +
+        '</div>';
+
+      html += '<div class="form-2" style="margin-top:-4px">' +
+        '<div class="form-row"><label>分隔符</label><select id="wzSep">' +
+        ['&', '-', '_', '|', '/', ''].map(function (s) { return '<option value="' + s + '"' + (w.key.sep === s ? ' selected' : '') + '>' + (s === '' ? '（不分隔）' : s) + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="form-row"><label>凭证号补零位数</label><input type="number" id="wzPad" min="0" max="12" value="' + (w.key.pad || 0) + '">' +
+        '<div class="help">0 = 不处理。CSV / 数值列会丢掉 0001 的前导零，填 4 可补回。</div></div>' +
+        '</div>';
+
+      html += '<div class="form-row"><label style="font-weight:400">' +
+        '<label style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="wzTrim"' + (w.key.trim !== false ? ' checked' : '') + '>去掉首尾空格</label>' +
+        ' &nbsp;&nbsp;<label style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="wzHalf"' + (w.key.fullwidth ? ' checked' : '') + '>全角转半角</label>' +
+        '</label></div>';
+
+      html += '<div class="form-row"><label>期间列标准化</label><select id="wzPeriod">' +
+        '<option value="-1"' + (w.key.periodCol == null || w.key.periodCol < 0 ? ' selected' : '') + '>不处理（保留原样）</option>' +
+        d.headers.map(function (h, i) { return '<option value="' + i + '"' + (w.key.periodCol === i ? ' selected' : '') + '>' + esc(h) + ' → 2026-01</option>'; }).join('') +
+        '</select><div class="help">同一期间有多种写法（2026年1期 / 202601）时，统一后可避免同一凭证被拆成两个编号。</div></div>';
+      html += '</div>';
+
+      /* 右列 */
+      html += '<div>';
+      html += '<div class="form-row"><label>编码诊断</label><div class="diag" id="wzDiag"></div></div>';
+      html += '<div class="form-row"><label>月份来源</label><select id="wzMonth">' +
+        '<option value="-1"' + (w.monthCol == null || w.monthCol < 0 ? ' selected' : '') + '>不设置（不能用月份覆盖）</option>' +
+        d.headers.map(function (h, i) { return '<option value="' + i + '"' + (w.monthCol === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('') +
+        '</select><div class="help">用于按月份筛选与「尽量覆盖所有月份」。优先选记账日期，其次期间。</div></div>';
+      html += '<div id="wzMonthBox"></div>';
+      html += '<div class="wz-next"><b>导入之后</b>' +
+        '<div>① 中间表格按表头 <span class="kbd">▾</span> 选值筛选，右侧可保存为筛选组；</div>' +
+        '<div>② 抽凭页输入凭证个数直接抽，勾选「尽量覆盖所有月份」可按月分配；</div>' +
+        '<div>③ 抽中的凭证进右侧抽样集，可再手动加样或移除。</div></div>';
+      html += '</div>';
+
+      html += '</div>';
+      $('#wzBody', ov).innerHTML = html;
+      paintDiag(w, d);
+      paintMonth(w, d);
+      $('#wzFootNote', ov).textContent = nf(d.rows.length) + ' 行 · ' + d.headers.length + ' 列';
+    }
+
+    function typeName(t) { return t === 'number' ? '数值' : t === 'date' ? '日期' : '文本'; }
+
+    function paintDiag(w, d) {
+      var box = $('#wzDiag', ov);
+      if (!w.key.cols.length) { box.innerHTML = '<div class="diag-msg err">请至少勾选一列作为编号</div>'; return; }
+      var opt = { sep: w.key.sep, trim: w.key.trim !== false, fullwidth: !!w.key.fullwidth, upper: false, pad: w.key.pad || 0, padCol: w.key.padCol, periodCol: w.key.periodCol };
+      var keys = d.rows.map(function (r) { return C.buildKey(r, w.key.cols, opt); });
+      var map = {}, empty = 0, maxRows = 0, one = 0;
+      keys.forEach(function (k) {
+        if (!k || !k.replace(/[&\-_|/ ]/g, '')) { empty++; }
+        var e = map[k] || (map[k] = { n: 0 });
+        e.n++;
+      });
+      var list = Object.keys(map).map(function (k) { return { k: k, n: map[k].n }; });
+      list.forEach(function (x) { if (x.n > maxRows) maxRows = x.n; if (x.n === 1) one++; });
+
+      // 期间写法混用检测
+      var shapes = {};
+      var shapeOf = function (v) {
+        var x = String(v == null ? '' : v).trim();
+        if (!x) return null;
+        if (/\d{4}\s*年.*[期月]/.test(x)) return '中文年月';
+        if (/^\d{8}$/.test(x)) return '8位数字';
+        if (/^\d{6}$/.test(x)) return '6位数字';
+        if (/^\d{4}[-\/.]\d{1,2}/.test(x)) return '带分隔符';
+        return null;
+      };
+      w.key.cols.forEach(function (ci) {
+        var local = {};
+        d.rows.slice(0, 400).forEach(function (r) {
+          var sh = shapeOf(r[ci]);
+          if (sh) local[sh] = 1;
+        });
+        var cnt = Object.keys(local).length;
+        if (cnt > 1) shapes[d.headers[ci]] = Object.keys(local);
+      });
+
+      var msg = '';
+      if (empty) msg += '<div class="diag-msg err">' + nf(empty) + ' 行生成的编号为空，这些行会被当作单独凭证，建议检查列选择。</div>';
+      if (list.length === d.rows.length && d.rows.length > 1) {
+        msg += '<div class="diag-msg warn">每个编号只有 1 行：当前组合下「按凭证抽」等于「按行抽」。如果这份清单本来就是一行一条记录（如合同台账），可以忽略；否则请再勾选凭证类型、凭证号等列。</div>';
+      }
+      Object.keys(shapes).forEach(function (colName) {
+        msg += '<div class="diag-msg warn">「' + esc(colName) + '」出现 ' + shapes[colName].length + ' 种写法（' + shapes[colName].join(' / ') +
+          '）。同一凭证若写法不同会被拆成两个编号，建议在下方「期间列标准化」里选中该列。</div>';
+      });
+      if (maxRows > 1) {
+        msg += '<div class="diag-msg ok">' + nf(list.length) + ' 个凭证覆盖 ' + nf(d.rows.length) + ' 行，平均 ' + (d.rows.length / list.length).toFixed(1) + ' 行/凭证，最多 ' + maxRows + ' 行。抽凭时整张凭证的行会一起进入样本。</div>';
+      }
+      var monthsSeen = {};
+      list.slice(0, 60).forEach(function () { });
+      box.innerHTML = '<div class="diag-grid">' +
+        '<div class="d"><span>数据行</span><b>' + nf(d.rows.length) + '</b></div>' +
+        '<div class="d"><span>唯一编号</span><b>' + nf(list.length) + '</b></div>' +
+        '<div class="d"><span>平均行/凭证</span><b>' + (list.length ? (d.rows.length / list.length).toFixed(1) : '—') + '</b></div>' +
+        '<div class="d"><span>最大行/凭证</span><b>' + maxRows + '</b></div>' +
+        '</div>' + msg +
+        '<div class="preview-keys"><div style="font-size:10.5px;color:#7d8794;margin-bottom:3px">编码样例</div><table>' +
+        list.slice(0, 4).map(function (x) {
+          return '<tr><td class="k">' + esc(x.k.length > 46 ? x.k.slice(0, 46) + '…' : x.k) + '</td><td class="n">' + x.n + ' 行</td></tr>';
+        }).join('') + '</table></div>';
+      w._diag = { list: list.length, empty: empty, maxRows: maxRows };
+    }
+
+    function paintMonth(w, d) {
+      var box = $('#wzMonthBox', ov);
+      if (w.monthCol == null || w.monthCol < 0) { box.innerHTML = '<div class="help">未设置月份来源，抽凭时无法「尽量覆盖所有月份」。</div>'; return; }
+      var ci = w.monthCol;
+      var okCount = 0, bad = {}, mcount = {};
+      d.rows.forEach(function (r) {
+        var m = C.parseMonth(r[ci]);
+        if (!m) {
+          var s = String(r[ci] == null ? '' : r[ci]).trim();
+          if (s) bad[s] = (bad[s] || 0) + 1;
+          return;
+        }
+        okCount++;
+        mcount[m] = (mcount[m] || 0) + 1;
+      });
+      var rate = d.rows.length ? (okCount / d.rows.length * 100) : 0;
+      var ms = Object.keys(mcount).sort();
+      var badList = Object.keys(bad).sort(function (a, b) { return bad[b] - bad[a]; }).slice(0, 8);
+      var html = '<div class="diag-grid" style="margin-bottom:6px">' +
+        '<div class="d"><span>识别成功</span><b>' + nf(okCount) + ' 行</b></div>' +
+        '<div class="d"><span>识别率</span><b>' + rate.toFixed(1) + '%</b></div>' +
+        '<div class="d"><span>月份数</span><b>' + ms.length + '</b></div>' +
+        '<div class="d"><span>未识别</span><b>' + nf(d.rows.length - okCount) + ' 行</b></div>' +
+        '</div>';
+      html += '<div class="chips" style="margin-bottom:6px">' + (ms.length ? ms.map(function (m) {
+        return '<span class="mchip">' + C.monthShort(m) + '<em>' + mcount[m] + '</em></span>';
+      }).join('') : '<span class="hint" style="font-size:11px;color:#7d8794">这一列没有可识别的月份</span>') + '</div>';
+      if (badList.length) {
+        html += '<div style="font-size:10.5px;color:#7d8794;margin:6px 0 3px">识别不了的值（可手动指定月份）</div><div class="month-map">' +
+          badList.map(function (v) {
+            var cur = (w.monthMap || {})[v] || '';
+            return '<div class="mm-row"><span class="v" title="' + esc(v) + '">' + esc(v.length > 18 ? v.slice(0, 18) + '…' : v) + '</span>' +
+              '<select data-mm="' + esc(v) + '"><option value="">忽略</option>' +
+              ms.map(function (m) { return '<option value="' + m + '"' + (cur === m ? ' selected' : '') + '>' + C.monthLabel(m) + '</option>'; }).join('') +
+              '</select></div>';
+          }).join('') + '</div>';
+      }
+      box.innerHTML = html;
+    }
+
+    // 事件
+    var body = $('#wzBody', ov);
+    body.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.id === 'wzName') w.name = t.value;
+      if (t.id === 'wzPad') { w.key.pad = +t.value || 0; paintDiag(w, wizardRows(w)); }
+      if (t.id === 'wzPad') { }
+    });
+    body.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.id === 'wzSheet') {
+        w.sheetName = t.value;
+        (async function () {
+          var done = loading('读取工作表…');
+          try {
+            var sh = await w.wb.readSheet(w.sheetName);
+            w.rawRows = sh.rows; w.headerRow = 0; w.monthMap = {};
+            w.key = { cols: [], sep: w.key.sep, trim: true, pad: 0, padCol: -1, periodCol: -1 };
+            w.monthCol = null; w.preset = null;
+            done(); paint();
+          } catch (err) { done(); toast('读取失败：' + err.message, 'err'); }
+        })();
+      }
+      if (t.id === 'wzHeader') {
+        w.headerRow = Math.max(0, (+t.value || 1) - 1);
+        w.key.cols = []; w.monthCol = null; w.monthMap = {}; w.preset = null;
+        paint();
+      }
+      if (t.id === 'wzSep') { w.key.sep = t.value; w.preset = 'custom'; paintDiag(w, wizardRows(w)); }
+      if (t.id === 'wzTrim') { w.key.trim = t.checked; paintDiag(w, wizardRows(w)); }
+      if (t.id === 'wzHalf') { w.key.fullwidth = t.checked; paintDiag(w, wizardRows(w)); }
+      if (t.id === 'wzPeriod') {
+        var v = +t.value;
+        w.key.periodCol = v < 0 ? -1 : v;
+        w.preset = 'custom';
+        paintDiag(w, wizardRows(w));
+      }
+      if (t.dataset.wz === 'preset') {
+        var d = wizardRows(w);
+        var p = t.getAttribute('data-p');
+        var sg = C.suggestKey(d.headers);
+        if (p === 'voucher') { w.key.cols = sg.cols.slice(); w.key.padCol = sg.padCol; w.key.periodCol = -1; w.key.pad = 0; }
+        else if (p === 'contract') {
+          var ci = C.findCol(d.headers, C.PATTERNS.contract);
+          w.key.cols = [ci >= 0 ? ci : 0]; w.key.padCol = -1; w.key.periodCol = -1; w.key.pad = 0;
+        } else { w.key.cols = w.key.cols.slice(); }
+        w.preset = p;
+        paint();
+      }
+      if (t.dataset.col != null) {
+        var i = +t.dataset.col;
+        var pos = w.key.cols.indexOf(i);
+        if (pos >= 0) w.key.cols.splice(pos, 1);
+        else { w.key.cols.push(i); if (w.key.padCol === i) { } }
+        w.preset = 'custom';
+        paint();
+      }
+      if (t.id === 'wzMonth') {
+        var mv = +t.value;
+        w.monthCol = mv < 0 ? null : mv;
+        w.monthMap = {};
+        paintMonth(w, wizardRows(w));
+      }
+      if (t.dataset.mm != null) {
+        w.monthMap = w.monthMap || {};
+        var raw = t.dataset.mm;
+        if (t.value) w.monthMap[raw] = t.value; else delete w.monthMap[raw];
+      }
+    });
+
+    $('#wzOk', ov).addEventListener('click', function () {
+      var d = wizardRows(w);
+      if (!w.name.trim()) return toast('请填写清单名称', 'err');
+      if (!w.key.cols.length) return toast('请至少勾选一列作为 PwC 编号', 'err');
+      var opt = { sep: w.key.sep, trim: w.key.trim !== false, fullwidth: !!w.key.fullwidth, upper: false, pad: w.key.pad || 0, padCol: w.key.padCol, periodCol: w.key.periodCol };
+      var emptyCount = 0;
+      d.rows.forEach(function (r) { if (!C.buildKey(r, w.key.cols, opt).replace(/[&\-_|/ ]/g, '')) emptyCount++; });
+      if (emptyCount) {
+        confirm2('有 ' + emptyCount + ' 行编号为空', '这些行会被当作独立凭证参与抽样。建议先检查编号列。<br><br>仍然导入吗？', function () {
+          finish(); ov.remove();
+        }, true);
+        return;
+      }
+      finish(); ov.remove();
+    });
+
+    function finish() {
+      var d = wizardRows(w);
+      var types = d.headers.map(function (h, i) {
+        return C.detectType(d.rows.slice(0, 600).map(function (r) { return r[i]; }));
+      });
+      var l = {
+        id: uid(),
+        name: w.name.trim(),
+        fileName: w.file.name,
+        sheetName: w.isCsv ? 'CSV' : w.sheetName,
+        importedAt: Date.now(),
+        headers: d.headers,
+        rows: d.rows.map(function (r) { var o = r.slice(0, d.headers.length); while (o.length < d.headers.length) o.push(''); return o; }),
+        rowNos: d.rn,
+        types: types,
+        key: { cols: w.key.cols.slice(), sep: w.key.sep, trim: w.key.trim !== false, fullwidth: !!w.key.fullwidth, upper: false, pad: w.key.pad || 0, padCol: w.key.padCol, periodCol: w.key.periodCol },
+        monthCol: w.monthCol,
+        monthMap: w.monthMap || {},
+        hidden: [],
+        filters: { logic: 'AND', conds: [], months: [] },
+        groups: [],
+        pool: [],
+        batches: [],
+        ui: { page: 1, pageSize: 100, sortCol: null, sortDir: 1, search: '', sel: [] }
+      };
+      l._rowsDirty = true;
+      rebuildDerived(l);
+      S.lists.push(l);
+      S.activeId = l.id;
+      S.sm = { scope: 'filtered', n: 10, coverage: false, months: null, minPerMonth: 1, seed: '', excludePool: true };
+      saveSoon();
+      render();
+      toast('已导入「' + l.name + '」：' + nf(l.rows.length) + ' 行 / ' + nf(l._c.stats.voucherCount) + ' 个凭证', 'ok', 3200);
+    }
+
+    paint();
+  }
+
+  /* ============================================================
+   * 列设置
+   * ============================================================ */
+  function openColumnSettings() {
+    var l = active();
+    if (!l) return;
+    var hid = l.hidden || [];
+    var ov = modal({
+      title: '列设置', sub: '勾选要显示的列',
+      width: 520,
+      body: '<div class="col-picker" style="max-height:420px">' + l.headers.map(function (h, i) {
+        return '<label class="col-pick' + (hid.indexOf(i) < 0 ? ' on' : '') + '"><input type="checkbox" data-cs="' + i + '"' + (hid.indexOf(i) < 0 ? ' checked' : '') + '>' +
+          '<span class="nm">' + esc(h) + '</span><span class="ty">' + typeName2(l.types[i]) + '</span></label>';
+      }).join('') + '</div>' +
+        '<div class="form-row" style="margin-top:12px"><label>列类型修正（影响筛选下拉与数字对齐）</label>' +
+        '<div style="display:flex;gap:6px"><select id="csCol" style="flex:1">' + l.headers.map(function (h, i) { return '<option value="' + i + '">' + esc(h) + '</option>'; }).join('') + '</select>' +
+        '<select id="csType" style="width:110px"><option value="text">文本</option><option value="number">数值</option><option value="date">日期</option></select>' +
+        '<button class="btn" id="csApply">应用</button></div></div>',
+      footer: '<div class="spacer"></div><button class="btn" data-close>关闭</button><button class="btn primary" id="csAll">全部显示</button>'
+    });
+    ov.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.dataset.cs == null) return;
+      var i = +t.dataset.cs;
+      l.hidden = (l.hidden || []).filter(function (x) { return x !== i; });
+      if (!t.checked) l.hidden.push(i);
+      saveSoon(); renderSoon();
+    });
+    $('#csAll', ov).addEventListener('click', function () { l.hidden = []; saveSoon(); renderSoon(); ov.remove(); });
+    $('#csApply', ov).addEventListener('click', function () {
+      var i = +$('#csCol', ov).value;
+      l.types[i] = $('#csType', ov).value;
+      rebuildDerived(l);
+      saveSoon(); render(); toast('列类型已更新', 'ok');
+    });
+  }
+  function typeName2(t) { return t === 'number' ? '数值' : t === 'date' ? '日期' : '文本'; }
+
+  /* ============================================================
+   * 导出
+   * ============================================================ */
+  /* ---------------- 抽样明细字段（底稿粘贴用） ---------------- */
+  function fieldName(l, i) {
+    if (i === -1) return 'PwC编号';
+    if (i === -2) return '序号';
+    return l.headers[i] == null ? '' : l.headers[i];
+  }
+
+  function defaultFields(l) {
+    var out = [-1];
+    var seen = { '-1': 1 };
+    var add = function (i) {
+      if (i == null || i < 0 || seen[i] || out.length >= 7) return;
+      seen[i] = 1; out.push(i);
+    };
+    add(C.findCol(l.headers, C.PATTERNS.date));
+    add(C.findCol(l.headers, C.PATTERNS.summary));
+    add(C.findCol(l.headers, C.PATTERNS.amountD));
+    add(C.findCol(l.headers, C.PATTERNS.amountC));
+    add(C.findCol(l.headers, ['审核人', '过账人', '制单人', '源单共享审核人', '记账人', '记账凭证审核人']));
+    if (out.length < 4) {
+      ['合同名称', '对方单位', '合同金额', '金额', '合同类型', '责任部门及经办人'].forEach(function (n) { add(l.headers.indexOf(n)); });
+    }
+    if (out.length < 3) for (var i = 0; i < l.headers.length && out.length < 4; i++) add(i);
+    return out;
+  }
+
+  function ensureFields(l) {
+    if (!l.exportFields || !l.exportFields.length) l.exportFields = defaultFields(l);
+    l.exportFields = l.exportFields.filter(function (i) {
+      return i === -1 || i === -2 || (i >= 0 && i < l.headers.length);
+    });
+    if (!l.exportFields.length) l.exportFields = defaultFields(l);
+    return l.exportFields;
+  }
+
+  /** 抽样集（或指定的一批编号）展开成"一行一个凭证"的结构 */
+  function sampleItems(l, keys) {
+    var c = ensureDerived(l);
+    var dCol = C.findCol(l.headers, C.PATTERNS.amountD);
+    var cCol = C.findCol(l.headers, C.PATTERNS.amountC);
+    var poolByKey = {};
+    (l.pool || []).forEach(function (p) { poolByKey[p.key] = p; });
+    var src = keys ? keys.map(function (k) { return poolByKey[k] || { key: k, at: 0, source: 'random' }; }) : (l.pool || []);
+    var items = [];
+    src.forEach(function (p) {
+      var v = c.byKey.get(p.key);
+      if (!v) return;
+      var dSum = 0, cSum = 0;
+      v.rows.forEach(function (ri) {
+        if (dCol >= 0) { var a = Number(l.rows[ri][dCol]); if (isFinite(a)) dSum += a; }
+        if (cCol >= 0) { var b = Number(l.rows[ri][cCol]); if (isFinite(b)) cSum += b; }
+      });
+      items.push({
+        p: p, v: v, rep: v.rows[0], total: v.rows.length,
+        dSum: Math.round(dSum * 100) / 100, cSum: Math.round(cSum * 100) / 100,
+        no: items.length + 1
+      });
+    });
+    return { items: items, dCol: dCol, cCol: cCol };
+  }
+
+  /** 字段取值：借方/贷方 = 整张凭证合计，其余 = 该凭证第一条分录 */
+  function fieldValue(l, it, fi, dCol, cCol) {
+    if (fi === -1) return it.p.key;
+    if (fi === -2) return it.no;
+    if (fi === dCol) return it.dSum;
+    if (fi === cCol) return it.cSum;
+    var v = l.rows[it.rep][fi];
+    return v === undefined || v === null ? '' : v;
+  }
+
+  function buildSampleSheets(l) {
+    var c = ensureDerived(l);
+    var res = sampleItems(l);
+    var items = res.items, dCol = res.dCol, cCol = res.cCol;
+    var hasRowNo = !!(l.rowNos && l.rowNos.length === l.rows.length);
+    var multiSrc = !!(l.sources && l.sources.length > 1);
+    var srcOf = function (ri) {
+      if (!multiSrc) return '';
+      var s = l.sources[(l.rowSrc || [])[ri] || 0];
+      return s ? s.name : '';
+    };
+    var fields = ensureFields(l);
+
+    /* 1 样本清单：凭证级汇总 */
+    var head1 = ['序号', '样本编号', 'PwC编号', '月份', '凭证行数'];
+    if (dCol >= 0) head1.push('借方合计');
+    if (cCol >= 0) head1.push('贷方合计');
+    head1.push('来源', '加入时间');
+    var rows1 = [head1];
+    items.forEach(function (it, i) {
+      var r = [i + 1, 'S-' + pad3(i + 1), it.p.key, it.v.month || '', it.total];
+      if (dCol >= 0) r.push(it.dSum);
+      if (cCol >= 0) r.push(it.cSum);
+      r.push(it.p.source === 'manual' ? '手动加入' : '随机抽中', timeLabel(it.p.at));
+      rows1.push(r);
+    });
+    var w1 = [6, 10, 32, 10, 10];
+    if (dCol >= 0) w1.push(15);
+    if (cCol >= 0) w1.push(15);
+    w1.push(10, 18);
+
+    /* 2 抽样明细：一行一个抽样凭证（不再展开该凭证的全部条目） */
+    var head2 = ['样本编号', 'PwC编号', '月份', '凭证行数'];
+    if (dCol >= 0) head2.push('借方合计');
+    if (cCol >= 0) head2.push('贷方合计');
+    if (hasRowNo) head2.push('原表行号');
+    if (multiSrc) head2.push('来源文件');
+    head2 = head2.concat(l.headers);
+    var rows2 = [head2];
+    items.forEach(function (it, i) {
+      var r = ['S-' + pad3(i + 1), it.p.key, it.v.month || '', it.total];
+      if (dCol >= 0) r.push(it.dSum);
+      if (cCol >= 0) r.push(it.cSum);
+      if (hasRowNo) r.push(l.rowNos[it.rep]);
+      if (multiSrc) r.push(srcOf(it.rep));
+      l.headers.forEach(function (h, ci) { var v = l.rows[it.rep][ci]; r.push(v == null ? '' : v); });
+      rows2.push(r);
+    });
+    var w2 = [10, 32, 10, 10];
+    if (dCol >= 0) w2.push(15);
+    if (cCol >= 0) w2.push(15);
+    if (hasRowNo) w2.push(9);
+    if (multiSrc) w2.push(10);
+    w2 = w2.concat(l.headers.map(function (h) { return Math.min(24, Math.max(9, String(h).length * 2.2)); }));
+
+    /* 3 底稿粘贴：只用用户选的字段，按用户排的顺序 */
+    var head3 = fields.map(function (fi) { return fieldName(l, fi); });
+    var rows3 = [head3];
+    items.forEach(function (it) {
+      rows3.push(fields.map(function (fi) { return fieldValue(l, it, fi, dCol, cCol); }));
+    });
+    var w3 = fields.map(function (fi) {
+      if (fi === -1) return 32;
+      if (fi === -2) return 6;
+      if (fi === dCol || fi === cCol) return 15;
+      return Math.min(40, Math.max(10, String(fieldName(l, fi)).length * 2.6));
+    });
+
+    /* 4 抽样参数 */
+    var fdesc = filterDesc(l);
+    var rows4 = [['项目', '值']];
+    rows4.push(['清单名称', l.name]);
+    rows4.push(['来源文件', l.fileName + ' / ' + l.sheetName]);
+    if (multiSrc) rows4.push(['数据来源', l.sources.map(function (s) { return s.name + '（' + nf(s.rows) + ' 行）'; }).join(' + ')]);
+    rows4.push(['导入时间', timeLabel(l.importedAt)]);
+    rows4.push(['数据行数', l.rows.length]);
+    rows4.push(['凭证数', c.stats.voucherCount]);
+    rows4.push(['PwC编号规则', keyDesc(l)]);
+    rows4.push(['月份来源', l.monthCol >= 0 ? l.headers[l.monthCol] : '未设置']);
+    rows4.push(['筛选条件', fdesc || '（无）']);
+    rows4.push(['样本凭证数', items.length]);
+    rows4.push(['样本覆盖行数', items.reduce(function (a, it) { return a + it.total; }, 0)]);
+    rows4.push(['抽样明细口径', '一行一个抽样凭证：日期/摘要等取该凭证第一条分录，借方/贷方为整张凭证合计']);
+    rows4.push(['底稿粘贴字段', fields.map(function (fi) { return fieldName(l, fi); }).join(' → ')]);
+    rows4.push(['导出时间', timeLabel(Date.now())]);
+    rows4.push(['', '']);
+    rows4.push(['抽凭批次记录', '']);
+    (l.batches || []).forEach(function (b) {
+      rows4.push([timeLabel(b.at), b.keys.length + ' 个凭证 / ' + nf(b.rows) + ' 行 · 种子 ' + b.seed +
+        (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 月' : '')]);
+    });
+
+    /* 5 月份分布 */
+    var mstat = {};
+    items.forEach(function (it) {
+      var m = it.v.month || '未识别';
+      mstat[m] = mstat[m] || { v: 0, r: 0 };
+      mstat[m].v++; mstat[m].r += it.total;
+    });
+    var rows5 = [['月份', '样本凭证数', '样本行数']];
+    Object.keys(mstat).sort().forEach(function (m) {
+      rows5.push([m === '未识别' ? m : C.monthLabel(m), mstat[m].v, mstat[m].r]);
+    });
+
+    return [
+      { name: '样本清单', rows: rows1, widths: w1 },
+      { name: '抽样明细', rows: rows2, widths: w2 },
+      { name: '底稿粘贴', rows: rows3, widths: w3 },
+      { name: '抽样参数', rows: rows4, widths: [22, 88] },
+      { name: '月份分布', rows: rows5, widths: [14, 14, 14] }
+    ];
+  }
+
+  function exportSamples() {
+    var l = active();
+    if (!l || !l.pool.length) return toast('抽样集为空', 'warn');
+    var sheets = buildSampleSheets(l);
+    var n = sheets[0].rows.length - 1;
+    download(C.buildXlsx(sheets), l.name + '_抽样样本_' + stamp() + '.xlsx');
+    toast('已导出 ' + n + ' 个凭证（抽样明细 ' + n + ' 条 / 底稿 ' + sheets[2].rows[0].length + ' 列）', 'ok');
+  }
+
+  function keyDesc(l) {
+    var k = l.key;
+    var names = k.cols.map(function (ci) { return l.headers[ci]; });
+    var s = names.join(' ' + (k.sep === '' ? '' : k.sep) + ' ');
+    var opt = [];
+    if (k.trim !== false) opt.push('去空格');
+    if (k.fullwidth) opt.push('全角转半角');
+    if (k.pad) opt.push('纯数字补零至 ' + k.pad + ' 位');
+    if (k.periodCol != null && k.periodCol >= 0) opt.push(l.headers[k.periodCol] + ' 标准化为 YYYY-MM');
+    return s + (opt.length ? '（' + opt.join('、') + '）' : '');
+  }
+
+  function filterDesc(l) {
+    var parts = [];
+    (l.filters.conds || []).filter(function (c) { return c.on !== false; }).forEach(function (c) {
+      var nm = c.col === -1 ? 'PwC编号' : l.headers[c.col];
+      if (NIL_OPS[c.op]) parts.push(nm + ' ' + OPLABEL[c.op]);
+      else if (c.op === 'between') parts.push(nm + ' 介于 ' + c.v + ' ~ ' + c.v2);
+      else parts.push(nm + ' ' + (OPLABEL[c.op] || c.op) + ' ' + c.v);
+    });
+    if ((l.filters.months || []).length) parts.push('月份 ∈ ' + l.filters.months.map(C.monthShort).join('、'));
+    if (l.ui && l.ui.search) parts.push('全文包含「' + l.ui.search + '」');
+    return parts.join(' 且 ');
+  }
+
+  function download(u8, filename) {
+    var blob = new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  }
+
+  function downloadJson(obj, filename) {
+    var blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  }
+
+  /* ============================================================
+   * 凭证明细弹窗
+   * ============================================================ */
+  function viewVoucher(key) {
+    var l = active();
+    var c = ensureDerived(l);
+    var v = c.byKey.get(key);
+    if (!v) return;
+    var cols = l.headers.map(function (h, i) { return i; });
+    var ov = modal({
+      title: '凭证明细', sub: key + ' · ' + v.rows.length + ' 行', width: 1000,
+      body: '<div class="table-wrap" style="max-height:60vh"><table class="grid"><thead><tr>' +
+        cols.map(function (ci) { return '<th><div class="th-in"><span class="th-name">' + esc(l.headers[ci]) + '</span></div></th>'; }).join('') +
+        '</tr></thead><tbody>' + v.rows.map(function (ri) {
+          return '<tr>' + cols.map(function (ci) {
+            var val = l.rows[ri][ci], t = l.types[ci];
+            return '<td class="' + (t === 'number' ? 'num' : '') + '">' + esc(t === 'number' ? C.fmtCell(val, t) : val) + '</td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>'
+    });
+  }
+
+  function viewBatch(id) {
+    var l = active();
+    var b = (l.batches || []).filter(function (x) { return x.id === id; })[0];
+    if (!b) return;
+    var c = ensureDerived(l);
+    var ov = modal({
+      title: b.name || '抽凭批次', sub: timeLabel(b.at) + ' · 种子 ' + b.seed, width: 760,
+      body: '<div style="margin-bottom:8px;font-size:12px;color:#4a5563">' + b.keys.length + ' 个凭证 · ' + nf(b.rows) + ' 行' +
+        (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 个月' : ' · 随机') + '</div>' +
+        '<table class="res-table"><thead><tr><th style="width:40px">#</th><th>PwC编号</th><th style="width:70px">月份</th><th style="width:60px">行数</th></tr></thead><tbody>' +
+        b.keys.map(function (k, i) {
+          var v = c.byKey.get(k);
+          return '<tr><td>' + (i + 1) + '</td><td class="k">' + esc(k) + '</td><td>' + (v && v.month ? C.monthShort(v.month) : '—') + '</td>' +
+            '<td class="num">' + (v ? v.rows.length : 0) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+    });
+  }
+
+  /* ============================================================
+   * 事件
+   * ============================================================ */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-act]');
+    if (!t) return;
+    var act = t.getAttribute('data-act');
+    var l = active();
+
+    switch (act) {
+      case 'pick-list':
+        S.activeId = t.getAttribute('data-id');
+        S.sm.months = null;
+        render(); saveSoon(); break;
+
+      case 'add-list': pickFile(); break;
+
+      case 'append-data': {
+        var aid = t.getAttribute('data-id');
+        var al = S.lists.filter(function (x) { return x.id === aid; })[0];
+        if (!al) return;
+        if (al.id !== S.activeId) { S.activeId = al.id; render(); }
+        appendData(al);
+        break;
+      }
+
+      case 'rename-list': {
+        var id = t.getAttribute('data-id');
+        var li = S.lists.filter(function (x) { return x.id === id; })[0];
+        prompt2('重命名清单', '清单名称', li.name, function (v) { li.name = v; render(); saveSoon(); });
+        break;
+      }
+
+      case 'del-list': {
+        var id2 = t.getAttribute('data-id');
+        var li2 = S.lists.filter(function (x) { return x.id === id2; })[0];
+        confirm2('删除清单', '将删除「' + esc(li2.name) + '」及其筛选组、抽样集、抽凭记录，无法恢复。', function () {
+          DB.del('rows:' + id2).catch(function () { });
+          S.lists = S.lists.filter(function (x) { return x.id !== id2; });
+          if (S.activeId === id2) S.activeId = S.lists.length ? S.lists[0].id : null;
+          render(); saveSoon();
+        }, true);
+        break;
+      }
+
+      case 'save-ws':
+        downloadJson({
+          v: 2, at: Date.now(),
+          glib: { groups: S.glib.groups, cats: S.glib.cats },
+          lists: S.lists.map(function (x) { var o = {}; Object.keys(x).forEach(function (k) { if (k.charAt(0) !== '_') o[k] = x[k]; }); return o; })
+        }, '抽凭工作区_' + stamp() + '.json');
+        toast('工作区已保存为文件（含 ' + S.glib.groups.length + ' 个筛选组）', 'ok'); break;
+
+      case 'load-ws': {
+        var inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = '.json';
+        inp.onchange = function () {
+          var f = inp.files[0]; if (!f) return;
+          f.text().then(function (tx) {
+            try {
+              var o = JSON.parse(tx);
+              if (!o.lists) throw new Error('格式不对');
+              var act = function () {
+                S.lists.forEach(function (x) { DB.del('rows:' + x.id).catch(function () { }); });
+                S.lists = o.lists;
+                S.lists.forEach(function (x) { x._poolSet = null; x._rowsDirty = true; rebuildDerived(x); });
+                if (o.glib && o.glib.groups) {
+                  S.glib.groups = o.glib.groups; S.glib.cats = o.glib.cats || [];
+                }
+                S.activeId = S.lists.length ? S.lists[0].id : null;
+                S.tab = 'data';
+                render(); saveSoon();
+                toast('已载入 ' + S.lists.length + ' 个清单', 'ok');
+              };
+              if (S.lists.length) confirm2('载入工作区', '当前 ' + S.lists.length + ' 个清单会被替换，确定继续？', act);
+              else act();
+            } catch (err) { toast('载入失败：' + err.message, 'err'); }
+          });
+        };
+        inp.click();
+        break;
+      }
+
+      case 'export': exportSamples(); break;
+
+      case 'col-settings': openColumnSettings(); break;
+
+      case 'row-check': {
+        var ri = +t.getAttribute('data-row');
+        var u = lstate(l);
+        var pos = u.sel.indexOf(ri);
+        if (t.checked && pos < 0) u.sel.push(ri);
+        if (!t.checked && pos >= 0) u.sel.splice(pos, 1);
+        var tr = t.closest('tr');
+        if (tr) tr.classList.toggle('sel', t.checked);
+        syncSelBar(l);
+        break;
+      }
+
+      case 'clear-sel':
+        lstate(l).sel = []; render(); break;
+
+      case 'add-pool': {
+        var u2 = lstate(l);
+        if (!u2.sel.length) return;
+        var keys = [], seen = {};
+        u2.sel.forEach(function (ri) {
+          var k = l._c.keys[ri];
+          if (!seen[k]) { seen[k] = 1; keys.push(k); }
+        });
+        var added = addVouchers(l, keys, 'manual');
+        lstate(l).sel = [];
+        invalidatePool(l);
+        saveSoon(); render();
+        toast('已加入 ' + added + ' 个凭证（勾选的 ' + keys.length + ' 行均在其中）' + (added < keys.length ? '，' + (keys.length - added) + ' 个已在抽样集中' : ''), 'ok');
+        break;
+      }
+
+      case 'goto-pool':
+        S.tab = 'sample'; render(); break;
+
+      case 'hdr-menu':
+        openHeaderMenu(t, +t.getAttribute('data-col'));
+        break;
+
+      case 'page':
+        lstate(l).page = Math.max(1, +t.getAttribute('data-p'));
+        render();
+        var tw = $('#tableWrap'); if (tw) tw.scrollTop = 0;
+        break;
+
+      case 'clear-search':
+        lstate(l).search = ''; lstate(l).page = 1; render(); break;
+
+      case 'month-chip': {
+        var m = t.getAttribute('data-m');
+        var fm = l.filters.months || [];
+        var i2 = fm.indexOf(m);
+        if (i2 >= 0) fm.splice(i2, 1); else fm.push(m);
+        l.filters.months = fm;
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'month-all':
+        l.filters.months = []; render(); saveSoon(); break;
+
+      case 'toggle-logic':
+        l.filters.logic = l.filters.logic === 'OR' ? 'AND' : 'OR';
+        render(); saveSoon(); break;
+
+      case 'toggle-cond': {
+        var i3 = +t.getAttribute('data-i');
+        l.filters.conds[i3].on = t.checked;
+        render(); saveSoon(); break;
+      }
+
+      case 'del-cond': {
+        var i4 = +t.getAttribute('data-i');
+        l.filters.conds.splice(i4, 1);
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'add-cond': {
+        var d = S.ui.draftCond;
+        var col = d.col == null ? -1 : d.col;
+        var op = d.op;
+        if (!op) return toast('请选择条件', 'warn');
+        var name = col === -1 ? 'PwC编号' : l.headers[col];
+        var cond = { col: col, colName: name, op: op, on: true };
+        if (!NIL_OPS[op]) {
+          if (op === 'between') {
+            if (d.v1 === '' || d.v2 === '') return toast('请填写区间上下限', 'warn');
+            cond.v = d.v1; cond.v2 = d.v2;
+          } else if (op === 'in' || op === 'nin') {
+            if (!d.vIn.trim()) return toast('请填写值列表', 'warn');
+            cond.v = d.vIn;
+          } else {
+            if (d.v1 === '') return toast('请填写筛选值', 'warn');
+            cond.v = d.v1;
+          }
+        }
+        l.filters.conds.push(cond);
+        S.ui.draftCond = { col: -1, op: '', v1: '', v2: '', vIn: '' };
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'reset-filter':
+        l.filters = { logic: 'AND', conds: [], months: [] };
+        lstate(l).search = ''; lstate(l).page = 1;
+        render(); saveSoon(); break;
+
+      case 'toggle-add':
+        S.ui.addOpen = !S.ui.addOpen;
+        renderPanelFilter(); break;
+
+      case 'save-group': {
+        var nm = (S.ui.groupName || '').trim() || autoGroupName(l);
+        if (!nm) return toast('请填写筛选组名称', 'warn');
+        var named = condsNamed(l);
+        if (!named.length) return toast('当前没有筛选条件', 'warn');
+        var cat = S.ui.groupCat === null ? (S.glib.cats[0] || '') : S.ui.groupCat;
+        if (cat === '__new__') cat = '';
+        if (cat && S.glib.cats.indexOf(cat) < 0) S.glib.cats.push(cat);
+        var dup = S.glib.groups.filter(function (x) { return x.name === nm && (x.cat || '') === cat; })[0];
+        if (dup) S.glib.groups = S.glib.groups.filter(function (x) { return x !== dup; });
+        S.glib.groups.unshift({ id: uid(), name: nm, cat: cat, conds: named, logic: l.filters.logic, at: Date.now(), src: l.name });
+        S.ui.groupName = ''; S.ui.addOpen = false;
+        render(); saveSoon();
+        toast('已保存「' + (cat ? cat + ' / ' : '') + nm + '」，所有清单可用', 'ok');
+        break;
+      }
+
+      case 'apply-group': {
+        var gg = S.glib.groups.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0];
+        if (!gg) return;
+        var ap = condsApply(l, gg.conds || []);
+        l.filters.conds = ap.conds;
+        l.filters.logic = gg.logic || 'AND';
+        l.filters.months = [];
+        lstate(l).page = 1;
+        render(); saveSoon();
+        toast('已应用「' + gg.name + '」' + (ap.conds.length ? ' · ' + ap.conds.length + ' 条条件' : '') +
+          (ap.miss.length ? '（当前清单缺列：' + ap.miss.join('、') + '，已跳过）' : ''), ap.miss.length ? 'warn' : 'ok');
+        break;
+      }
+
+      case 'del-group': {
+        var dg = S.glib.groups.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0];
+        if (!dg) return;
+        confirm2('删除筛选组', '删除「' + dg.name + '」？当前已应用的筛选条件不受影响。', function () {
+          S.glib.groups = S.glib.groups.filter(function (x) { return x.id !== dg.id; });
+          render(); saveSoon();
+          toast('已删除筛选组', 'ok');
+        }, true);
+        break;
+      }
+
+      case 'new-cat':
+        prompt2('新建分组', '分组名称（公司 / 控制点）', '', function (v2) {
+          v2 = (v2 || '').trim(); if (!v2) return;
+          if (S.glib.cats.indexOf(v2) < 0) S.glib.cats.push(v2);
+          S.ui.groupCat = v2; render(); saveSoon();
+        });
+        break;
+
+      case 'del-cat': {
+        var dc = t.getAttribute('data-c');
+        var inner = S.glib.groups.filter(function (x) { return x.cat === dc; }).length;
+        confirm2('删除分组', '删除分组「' + dc + '」？组内 ' + inner + ' 个筛选组会移到「未分组」。', function () {
+          S.glib.cats = S.glib.cats.filter(function (x) { return x !== dc; });
+          S.glib.groups.forEach(function (x) { if (x.cat === dc) x.cat = ''; });
+          if (S.ui.groupCat === dc) S.ui.groupCat = '';
+          render(); saveSoon();
+        }, true);
+        break;
+      }
+
+      case 'glib-fold': {
+        var ck = t.getAttribute('data-c');
+        S.ui.glibFold[ck] = !S.ui.glibFold[ck];
+        renderPanelFilter(); break;
+      }
+
+      case 'glib-clear':
+        S.ui.glibQuery = ''; renderPanelFilter(); break;
+
+      /* --- 抽凭页 --- */
+      case 'scope':
+        S.sm.scope = t.getAttribute('data-v');
+        S.sm.months = null;
+        render(); break;
+
+      case 'quick-n':
+        S.sm.n = +t.getAttribute('data-n');
+        render(); break;
+
+      case 'cover-month': {
+        var mm = t.getAttribute('data-m');
+        var arr = (S.sm.months || []).slice();
+        var pi = arr.indexOf(mm);
+        if (pi >= 0) arr.splice(pi, 1); else arr.push(mm);
+        S.sm.months = arr;
+        render(); break;
+      }
+
+      case 'cover-month-all':
+        S.sm.months = population(l).stats.months.slice();
+        render(); break;
+
+      case 'seed-fill':
+        S.sm.seed = String(Date.now()).slice(-8);
+        render(); break;
+
+      case 'run-sample': {
+        if (!l) return;
+        var seed = S.sm.seed || String(Date.now()).slice(-9);
+        var res = C.drawVouchers({
+          vouchers: population(l).vouchers,
+          n: S.sm.n,
+          months: S.sm.coverage ? (S.sm.months || []) : null,
+          minPerMonth: S.sm.minPerMonth,
+          seed: seed,
+          excludeKeys: S.sm.excludePool ? poolSet(l) : new Set()
+        });
+        if (!res.picked.length) return toast('没有可抽的凭证', 'warn');
+        var keys2 = res.picked.map(function (v) { return v.key; });
+        var rowsN = res.picked.reduce(function (a, v) { return a + v.rows.length; }, 0);
+        var batch = {
+          id: uid(),
+          name: '抽凭 ' + ((l.batches || []).length + 1),
+          at: Date.now(),
+          keys: keys2,
+          rows: rowsN,
+          seed: String(seed),
+          coverage: !!S.sm.coverage,
+          months: S.sm.coverage ? (S.sm.months || []).slice() : [],
+          scope: S.sm.scope,
+          n: S.sm.n
+        };
+        l.batches = l.batches || [];
+        l.batches.push(batch);
+        addVouchers(l, keys2, 'random', batch.id);
+        invalidatePool(l);
+        S.lastRun[l.id] = { batchId: batch.id };
+        S.sm.seed = '';
+        saveSoon(); render();
+        toast('已抽中 ' + keys2.length + ' 个凭证 / ' + nf(rowsN) + ' 行，已加入抽样集', 'ok', 3200);
+        break;
+      }
+
+      case 'undo-batch': {
+        var bid = t.getAttribute('data-id');
+        var b = (l.batches || []).filter(function (x) { return x.id === bid; })[0];
+        if (!b) return;
+        confirm2('撤销批次', '将从抽样集中移除该批次抽中的 ' + b.keys.length + ' 个凭证（手动加入的不会移除），并删除这条批次记录。', function () {
+          var set = new Set(b.keys);
+          l.pool = l.pool.filter(function (p) { return !(p.batchId === bid && set.has(p.key)); });
+          l.batches = l.batches.filter(function (x) { return x.id !== bid; });
+          if (S.lastRun[l.id] && S.lastRun[l.id].batchId === bid) delete S.lastRun[l.id];
+          invalidatePool(l);
+          saveSoon(); render();
+          toast('已撤销', 'ok');
+        }, true);
+        break;
+      }
+
+      case 'view-batch':
+        viewBatch(t.getAttribute('data-id')); break;
+
+      case 'view-voucher':
+        viewVoucher(t.getAttribute('data-k')); break;
+
+      /* --- 抽样集 --- */
+      case 'pool-toggle': {
+        var k = t.getAttribute('data-k');
+        S.ui.poolOpen[k] = !S.ui.poolOpen[k];
+        render(); break;
+      }
+
+      case 'pool-del': {
+        var k2 = t.getAttribute('data-k');
+        removeVoucher(l, k2);
+        saveSoon(); render();
+        break;
+      }
+
+      case 'clear-pool':
+        confirm2('清空抽样集', '将移除全部 ' + l.pool.length + ' 个凭证，抽凭批次记录保留。', function () {
+          l.pool = []; invalidatePool(l); saveSoon(); render();
+        }, true);
+        break;
+
+      case 'fld-up':
+      case 'fld-down': {
+        var fi = +t.getAttribute('data-i');
+        var fd = ensureFields(l);
+        var to = act === 'fld-up' ? fi - 1 : fi + 1;
+        if (to < 0 || to >= fd.length) return;
+        var tmp = fd[fi]; fd[fi] = fd[to]; fd[to] = tmp;
+        S.tab = 'sample'; render(); saveSoon(); break;
+      }
+
+      case 'fld-del': {
+        var di = +t.getAttribute('data-i');
+        var fd2 = ensureFields(l);
+        if (fd2.length <= 1) return toast('至少保留一个字段', 'warn');
+        fd2.splice(di, 1);
+        S.tab = 'sample'; render(); saveSoon(); break;
+      }
+
+      case 'fld-add': {
+        var sel = document.querySelector('#fldSel');
+        if (!sel || sel.value === '') return;
+        ensureFields(l).push(+sel.value);
+        S.tab = 'sample'; render(); saveSoon(); break;
+      }
+
+      case 'fld-default':
+        l.exportFields = defaultFields(l);
+        S.tab = 'sample'; render(); saveSoon();
+        toast('已恢复常用字段组合', 'ok');
+        break;
+
+      case 'toggle-cover':
+        S.sm.coverage = t.checked;
+        if (t.checked && !S.sm.months) S.sm.months = population(l).stats.months.slice();
+        render(); break;
+
+      case 'toggle-exclude':
+        S.sm.excludePool = t.checked;
+        render(); break;
+    }
+  });
+
+  // 输入事件
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    var l = active();
+    if (t.id === 'searchInput') {
+      var u = lstate(l);
+      u.search = t.value; u.page = 1;
+      debounceSearch();
+      return;
+    }
+    if (t.id === 'poolQ') {
+      S.ui.poolQuery = t.value;
+      debouncePool();
+      return;
+    }
+    if (t.id === 'groupName') { S.ui.groupName = t.value; return; }
+    if (t.id === 'glibQ') { S.ui.glibQuery = t.value; debounceGlib(); return; }
+    if (t.id === 'smN') { S.sm.n = Math.max(1, +t.value || 1); debounceSample(); return; }
+    if (t.id === 'smMin') { S.sm.minPerMonth = Math.max(0, +t.value || 0); debounceSample(); return; }
+    if (t.id === 'smSeed') { S.sm.seed = t.value; return; }
+    if (t.id === 'condV1') { S.ui.draftCond.v1 = t.value; return; }
+    if (t.id === 'condV2') { S.ui.draftCond.v2 = t.value; return; }
+    if (t.id === 'condVIn') { S.ui.draftCond.vIn = t.value; return; }
+  });
+
+  var debounceSearch = debounce(function () {
+    withFocus(function () { renderStageData(); renderPanelFilter(); renderTop(); });
+  }, 260);
+  var debouncePool = debounce(function () {
+    withFocus(function () { renderPanelPool(); });
+  }, 200);
+  var debounceSample = debounce(function () {
+    withFocus(function () { renderStageSample(); });
+  }, 300);
+  var debounceGlib = debounce(function () {
+    withFocus(function () { renderPanelFilter(); });
+  }, 200);
+
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    var l = active();
+    if (!l) return;
+    if (t.id === 'pageSize') { lstate(l).pageSize = +t.value; lstate(l).page = 1; render(); return; }
+    if (t.id === 'condCol') {
+      S.ui.draftCond.col = +t.value;
+      var type = S.ui.draftCond.col === -1 ? 'text' : l.types[S.ui.draftCond.col];
+      S.ui.draftCond.op = opsFor(type)[0][0];
+      S.ui.draftCond.v1 = ''; S.ui.draftCond.v2 = ''; S.ui.draftCond.vIn = '';
+      renderPanelFilter();
+      return;
+    }
+    if (t.id === 'condOp') {
+      S.ui.draftCond.op = t.value;
+      renderPanelFilter();
+      return;
+    }
+    if (t.id === 'groupCat') {
+      var gcv = t.value;
+      if (gcv === '__new__') {
+        prompt2('新建分组', '分组名称（公司 / 控制点）', '', function (v3) {
+          v3 = (v3 || '').trim();
+          if (!v3) { S.ui.groupCat = ''; renderPanelFilter(); return; }
+          if (S.glib.cats.indexOf(v3) < 0) S.glib.cats.push(v3);
+          S.ui.groupCat = v3; render(); saveSoon();
+        });
+        return;
+      }
+      S.ui.groupCat = gcv; renderPanelFilter(); return;
+    }
+    if (t.id === 'groupOver') {
+      var ogid = t.value; t.value = '';
+      if (!ogid) return;
+      var og = S.glib.groups.filter(function (x) { return x.id === ogid; })[0];
+      if (!og) return;
+      var namedNow = condsNamed(l);
+      if (!namedNow.length) { toast('当前没有筛选条件', 'warn'); return; }
+      confirm2('覆盖筛选组', '用当前 ' + namedNow.length + ' 条条件覆盖「' + (og.cat ? og.cat + ' / ' : '') + og.name + '」？', function () {
+        og.conds = namedNow; og.logic = l.filters.logic; og.at = Date.now(); og.src = l.name;
+        render(); saveSoon();
+        toast('已覆盖「' + og.name + '」', 'ok');
+      });
+      return;
+    }
+    if (t.id === 'checkPage') {
+      var u = lstate(l);
+      var idx = filteredSorted(l);
+      var start = (u.page - 1) * u.pageSize;
+      var pg = idx.slice(start, start + u.pageSize);
+      if (t.checked) pg.forEach(function (ri) { if (u.sel.indexOf(ri) < 0) u.sel.push(ri); });
+      else u.sel = u.sel.filter(function (ri) { return pg.indexOf(ri) < 0; });
+      render(); return;
+    }
+  });
+
+  // 表头排序：点击列名
+  document.addEventListener('click', function (e) {
+    var th = e.target.closest('th');
+    if (!th || e.target.closest('.funnel')) return;
+    var wrap = th.closest('.grid');
+    if (!wrap || !wrap.closest('#stageData')) return;
+    var colAttr = th.getAttribute('data-thcol');
+    if (colAttr == null) return;
+    var l = active(); if (!l) return;
+    var u = lstate(l);
+    var ci = +colAttr;
+    if (u.sortCol === ci) u.sortDir = -u.sortDir;
+    else { u.sortCol = ci; u.sortDir = 1; }
+    render();
+  });
+
+  // 首屏
+  async function boot() {
+    try {
+      var data = await DB.get('meta');
+      if (!data || !data.length) data = await DB.get('lists');   // 兼容旧版本
+      if (data && data.length) {
+        for (var q = 0; q < data.length; q++) {
+          if (!data[q].rows) data[q].rows = (await DB.get('rows:' + data[q].id)) || [];
+        }
+        S.lists = data.filter(function (x) { return x.rows && x.rows.length; });
+        S.lists.forEach(function (x) {
+          x._poolSet = null;
+          if (!x.filters) x.filters = { logic: 'AND', conds: [], months: [] };
+          if (!x.pool) x.pool = [];
+          if (!x.batches) x.batches = [];
+          if (!x.groups) x.groups = [];
+          if (x.monthMap == null) x.monthMap = {};
+          rebuildDerived(x);
+        });
+        S.activeId = S.lists[0].id;
+      }
+    } catch (e) { console.warn(e); }
+    // 全局筛选组库 + 旧版（按清单存的组）迁移
+    try {
+      var gl = await DB.get('glib');
+      if (gl && gl.groups) { S.glib.groups = gl.groups; S.glib.cats = gl.cats || []; }
+    } catch (e) { }
+    if (!S.glib.groups) S.glib.groups = [];
+    if (!S.glib.cats) S.glib.cats = [];
+    var seen = {};
+    S.glib.groups.forEach(function (g) { seen[(g.cat || '') + '|' + g.name] = 1; });
+    S.lists.forEach(function (x) {
+      if (!x.groups || !x.groups.length) return;
+      x.groups.forEach(function (g) {
+        var key = '|' + g.name;
+        if (seen[key]) return;
+        seen[key] = 1;
+        S.glib.groups.push({
+          id: g.id || uid(), name: g.name, cat: '',
+          conds: (g.conds || []).map(function (cd) {
+            return { colName: cd.col === -1 ? '' : (x.headers[cd.col] || ''), op: cd.op, v: cd.v, v2: cd.v2, on: cd.on !== false };
+          }),
+          logic: g.logic || 'AND', at: g.at || Date.now(), src: x.name
+        });
+      });
+      x.groups = [];
+    });
+    S.loaded = true;
+    $$('.tabs button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        S.tab = b.getAttribute('data-tab');
+        render();
+      });
+    });
+    render();
+  }
+
+  var booted = false;
+  function bootOnce() { if (booted) return; booted = true; boot(); }
+  document.addEventListener('DOMContentLoaded', bootOnce);
+  if (document.readyState !== 'loading') bootOnce();
+
+  // 暴露给调试
+  window.__WB = { S: S, render: render, rebuildDerived: rebuildDerived, handleFile: handleFile, exportSamples: exportSamples, drawVouchers: C.drawVouchers, buildSampleSheets: buildSampleSheets, defaultFields: defaultFields, appendData: appendData, doMerge: doMerge, tableFromRaw: tableFromRaw, headerDiff: headerDiff, C: C };
+
+})();
