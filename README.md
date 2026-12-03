@@ -61,6 +61,7 @@
 ```bash
 node src/build.mjs                     # 构建 → dist/抽凭工作台.html
 node tests/fixtures/gen.mjs            # 生成测试样本（合成数据，不含客户信息）
+node tests/smoke.mjs                   # 冒烟：不开浏览器，Node 里直接跑 core.js（CI 跑这个）
 node tests/t5.mjs                      # 抽样 / 字段 / 导出
 node tests/t7.mjs                      # 全局筛选组 / 跨清单
 node tests/t9.mjs                      # 追加合并

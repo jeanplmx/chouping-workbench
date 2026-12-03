@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 语法检查
+        run: |
+          node --check src/core.js
+          node --check src/ui.js
+          node --check src/build.mjs
+
+      - name: 构建单文件产物
+        run: node src/build.mjs
+
+      - name: 产物与源码同步
+        run: |
+          if [ -n "$(git status --porcelain -- dist/)" ]; then
+            echo "::error::dist/ 与 src/ 不一致：请在本地运行 node src/build.mjs 并把产物一起提交"
+            git --no-pager diff --stat -- dist/
+            exit 1
+          fi
+          echo "dist/ 与源码一致"
+
+      - name: 冒烟测试（Node，不开浏览器）
+        run: node tests/smoke.mjs

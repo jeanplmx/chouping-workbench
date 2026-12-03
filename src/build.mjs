@@ -7,7 +7,8 @@ import path from 'path';
 
 const dir = import.meta.dirname;
 const root = path.resolve(dir, '..');
-const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
+// CRLF 归一：无论谁在什么系统上构建，产物字节都一致（CI 会校验 dist 与源码同步）
+const read = f => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n');
 const out = path.join(root, 'dist', '抽凭工作台.html');
 
 let html = read('index.template.html');
