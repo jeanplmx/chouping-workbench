@@ -1,0 +1,10 @@
+# 全仓库统一 LF：项目只有 JS/CSS/HTML/Markdown，没有 Windows 专属脚本
+* text=auto eol=lf
+
+# 单文件产物：不当作文本处理，避免每次构建都产生整文件 diff
+dist/*.html -text
+archive/**/*.html -text
+
+# 二进制
+*.xlsx binary
+*.png  binary
