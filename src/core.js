@@ -310,78 +310,19 @@ var WBCore = (function () {
   }
 
   /**
-   * 改动「凭证个数」后重新分摊（v0.8）
-   * 锁定的月份一个字都不动；差额只在未锁定月份间按剩余容量/当前值消化。
-   * @param cur   当前各月数值 {m:n}
-   * @param pops  各月可抽数 {m:n}
-   * @param lock  [月份] 锁定的月份
-   * @param target 新的目标个数
-   * @returns {alloc, total, excess, lockedSum}
-   *   excess > 0 表示「锁定值之和已超过目标」，界面应禁用抽凭
-   */
-  function rebalance(cur, pops, lock, target) {
-    var ms = Object.keys(pops).sort();
-    var out = Object.create(null);
-    var lockSet = new Set(lock || []);
-    var lockedSum = 0;
-    ms.forEach(function (m) {
-      var v = Math.max(0, Math.floor(cur[m] || 0));
-      out[m] = Math.min(v, pops[m]);
-      if (lockSet.has(m)) lockedSum += out[m];
-    });
-    target = Math.max(0, Math.floor(target || 0));
-    var total = ms.reduce(function (a, m) { return a + out[m]; }, 0);
-    var excess = Math.max(0, lockedSum - target);
-
-    if (excess > 0) return { alloc: out, total: total, excess: excess, lockedSum: lockedSum };
-
-    var i, m2;
-    if (total < target) {
-      var need = target - total, guard = 0;
-      // 按剩余容量从大到小填（每轮 +1，容量相同按月份升序）
-      while (need > 0 && guard++ < 10000) {
-        var best = null;
-        for (i = 0; i < ms.length; i++) {
-          m2 = ms[i];
-          if (lockSet.has(m2)) continue;
-          var cap = pops[m2] - out[m2];
-          if (cap <= 0) continue;
-          if (!best || cap > best.cap) best = { m: m2, cap: cap };
-        }
-        if (!best) break;
-        out[best.m] += 1; need--;
-      }
-    } else if (total > target) {
-      var over = total - target, guard2 = 0;
-      while (over > 0 && guard2++ < 10000) {
-        var worst = null;
-        for (i = 0; i < ms.length; i++) {
-          m2 = ms[i];
-          if (lockSet.has(m2) || out[m2] <= 0) continue;
-          if (!worst || out[m2] > out[worst.m]) worst = { m: m2 };
-        }
-        if (!worst) break;
-        out[worst.m] -= 1; over--;
-      }
-    }
-    total = ms.reduce(function (a, m) { return a + out[m]; }, 0);
-    return { alloc: out, total: total, excess: Math.max(0, total - target), lockedSum: lockedSum };
-  }
-
-  /**
-   * 分层抽样（v0.8）：大额池前 topPct% 里随机取 quota% 的名额，其余从剩余池随机取
+   * 分层抽样（v0.8 起 / v1.0 改口径）：大额池前 topPct% 里随机取 quotaN 个名额，其余从剩余池随机取
    * @param bucket   候选凭证
    * @param n        本桶名额
-   * @param sm       {topPct, quota}
-   * @param amountFn v => 金额
+   * @param sm       {topPct, quotaN}  quotaN = 用户填的「其中 N 个来自大额池」
+   * @param amountFn v => 金额（v1.0：代表行金额）
    * @param seed     种子
+   * @param topQuota 分月时由上层用最大余数法分到本桶的大额名额
    * @returns {picked, amtHit, short}
    */
   function stratPick(bucket, n, sm, amountFn, seed, topQuota) {
     n = Math.min(Math.max(0, Math.floor(n)), bucket.length);
     if (!n) return { picked: [], amtHit: 0, short: false };
     var topPct = Math.min(100, Math.max(1, +sm.topPct || 25));
-    var quota = Math.min(100, Math.max(0, +sm.quota || 0));
     var arr = bucket.slice();
     arr.sort(function (a, b) {
       var d = (amountFn(b) || 0) - (amountFn(a) || 0);
@@ -392,7 +333,7 @@ var WBCore = (function () {
     if (topN > arr.length) topN = arr.length;
     var top = arr.slice(0, topN);
     // 分月时由上层用「最大余数法」统一分配大额名额，避免每月各自四舍五入把 50% 抽成 100%
-    var nb = topQuota == null ? Math.round(n * quota / 100) : Math.floor(topQuota);
+    var nb = topQuota == null ? Math.min(Math.floor(+sm.quotaN || 0), n) : Math.floor(topQuota);
     var short = false;
     if (nb > top.length) { nb = top.length; short = true; }
     if (nb > n) nb = n;
@@ -411,8 +352,7 @@ var WBCore = (function () {
    * @param opt {
    *   vouchers, n, months(数组|null), minPerMonth, seed,
    *   excludeKeys(Set),
-   *   alloc:  {月份: n} | null   手动分配（字面生效，可超目标，v0.8）
-   *   sm:     {on, topPct, quota} | null  金额覆盖（v0.8）
+   *   sm:     {on, topPct, quotaN} | null  金额覆盖（v1.0：quotaN = 大额池名额个数）
    *   amountFn: v => 金额
    * }
    * @returns {picked, byMonth:[{month,pop,alloc,amtHit}], warnings, seed, shortage, total, amtOn}
@@ -480,41 +420,40 @@ var WBCore = (function () {
     var pops = Object.create(null);
     ms.forEach(function (m) { pops[m] = buckets[m].length; });
 
-    var alloc;
-    if (opt.alloc) {
-      // 手动分配：字面生效，不替用户平衡
-      alloc = Object.create(null);
-      ms.forEach(function (m) {
-        var v = Math.floor(opt.alloc[m] || 0);
-        alloc[m] = Math.min(Math.max(0, v), pops[m]);
-      });
-    } else {
-      alloc = algoAlloc(pops, ms, n, minPer);
-    }
+    var alloc = algoAlloc(pops, ms, n, minPer);
 
-    // 大额名额：先按 floor 分，再用「最大余数法」补齐——否则每月各自四舍五入，
-    // 抽 1 个的月份会把 50% 变成 100%
+    // 大额名额：用户填的是「个数」，上层按各月名额占比用最大余数法分到各月，
+    // 每月上限 = min(该月名额, 该月大额池大小)——不这么做的话，只抽 1 个的月份会把名额全给大额
     var nbMap = Object.create(null);
     if (amtOn) {
-      var q = Math.min(100, Math.max(0, +opt.sm.quota || 0));
+      var want = Math.max(0, Math.floor(+opt.sm.quotaN || 0));
       var pct = Math.min(100, Math.max(1, +opt.sm.topPct || 25));
-      var fracs = [], baseSum = 0, rawSum = 0;
+      var caps = Object.create(null), capSum = 0, takeSum = 0;
       ms.forEach(function (m) {
         var take0 = Math.min(alloc[m], buckets[m].length);
-        var raw = take0 * q / 100;
-        rawSum += raw;
-        nbMap[m] = Math.floor(raw);
-        baseSum += nbMap[m];
-        fracs.push({
-          m: m, f: raw - Math.floor(raw),
-          cap: Math.min(take0, Math.max(1, Math.ceil(buckets[m].length * pct / 100)))
-        });
+        var topN = Math.max(1, Math.ceil(buckets[m].length * pct / 100));
+        caps[m] = Math.min(take0, topN);
+        capSum += caps[m]; takeSum += take0;
       });
-      var diff = Math.round(rawSum) - baseSum;
+      var target = Math.min(want, capSum);
+      var fracs = [], baseSum = 0;
+      ms.forEach(function (m) {
+        var take0 = Math.min(alloc[m], buckets[m].length);
+        var raw = takeSum ? take0 * target / takeSum : 0;
+        nbMap[m] = Math.min(caps[m], Math.floor(raw));
+        baseSum += nbMap[m];
+        fracs.push({ m: m, f: raw - Math.floor(raw) });
+      });
+      var diff = target - baseSum;
       fracs.sort(function (a, b) { return b.f - a.f || (a.m < b.m ? -1 : 1); });
       for (var fi = 0; fi < fracs.length && diff > 0; fi++) {
         var fm = fracs[fi].m;
-        if (nbMap[fm] < fracs[fi].cap) { nbMap[fm]++; diff--; }
+        if (nbMap[fm] < caps[fm]) { nbMap[fm]++; diff--; }
+      }
+      // 余数法补完还有剩（某些月份已到上限）→ 按月份升序继续补到容量为止
+      for (var gi = 0; gi < ms.length && diff > 0; gi++) {
+        var gm = ms[gi];
+        while (diff > 0 && nbMap[gm] < caps[gm]) { nbMap[gm]++; diff--; }
       }
     }
 
@@ -1206,7 +1145,6 @@ var WBCore = (function () {
     drawVouchers: drawVouchers,
     monthBuckets: monthBuckets,
     algoAlloc: algoAlloc,
-    rebalance: rebalance,
     stratPick: stratPick,
     amountSeries: amountSeries,
     pct: pct,

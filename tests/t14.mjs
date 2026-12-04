@@ -1,4 +1,4 @@
-/* t14 · v0.8 验收：月份分配可编辑 / 大金额覆盖 / 金额分布图 / 分块导出 / 代表行快照
+/* t14 · v1.0 验收：月份覆盖回退 / 金额按组与代表行统一 / 名额个数 / 分块导出
  *
  * 用法：node tests/t14.mjs
  * 依赖：tests/fixtures/分配样本.xlsx（8 个月 × 8 凭证，由 gen.mjs 生成）
@@ -71,12 +71,6 @@ await ev(`window.__T = {
   S: () => window.__WB.S,
   dr: () => window.__WB.S.lists.length,
   click: (sel) => { const el = document.querySelector(sel); if (!el) throw new Error('找不到 ' + sel); el.click(); return true; },
-  allocRows: () => [...document.querySelectorAll('.alloc-row')].map(r => ({
-    m: (r.title || '').slice(0, 7),
-    v: +r.querySelector('.avl').value,
-    lock: !!r.querySelector('.lk.on')
-  })),
-  allocSum: () => (document.querySelector('.alloc-sum') || {}).innerText || '',
   setInput: (sel, v, evt) => {
     const el = document.querySelector(sel); if (!el) throw new Error('找不到 ' + sel);
     el.value = String(v);
@@ -117,160 +111,155 @@ await step('建两个条件组并切到抽凭页', () => ev(`(()=>{
   return {mode:l.filters.mode, 组数:l.filters.vgroups.length, 命中:document.querySelector('.hit-box') ? document.querySelector('.hit-box').innerText.replace(/\\s+/g,' ').trim() : ''};
 })()`));
 
-/* ---------- 3. 开月份覆盖 → 分配表 ---------- */
-await step('开月份覆盖：8 行分配表，合计 10', () => ev(`(()=>{
+/* ---------- 3. 月份覆盖回退到 v0.7 ---------- */
+const cov = await step('开月份覆盖：只有 chip / 每月最少 / 全选月份', () => ev(`(()=>{
   document.querySelector('#smCover').click();
-  const rows=window.__T.allocRows();
-  return {行数:rows.length, 合计:rows.reduce((a,b)=>a+b.v,0), n:window.__T.S().sm.n, 合计文案:window.__T.allocSum().slice(0,24)};
+  return {
+    月份chip: document.querySelectorAll('[data-act=cover-month]').length,
+    每月最少: !!document.querySelector('#smMin'),
+    全选月份: !!document.querySelector('[data-act=cover-month-all]'),
+    分配表行: document.querySelectorAll('.alloc-row').length,
+    锁: document.querySelectorAll('.lk').length,
+    合计行: !!document.querySelector('.alloc-sum'),
+    重算: !!document.querySelector('[data-act=alloc-recalc]'),
+    步进: document.querySelectorAll('[data-act=alloc-inc],[data-act=alloc-dec]').length,
+    只读预览: !!document.querySelector('.alloc-line'),
+    n: window.__T.S().sm.n,
+    按钮禁用: window.__T.runDisabled()
+  };
 })()`));
+ok('月份覆盖回退到位（无分配表 / 锁 / 合计 / 重算 / 步进）',
+  cov && cov.分配表行 === 0 && cov.锁 === 0 && cov.合计行 === false && cov.重算 === false && cov.步进 === 0 &&
+  cov.月份chip === 8 && cov.每月最少 === true && cov.全选月份 === true && cov.只读预览 === true && cov.按钮禁用 === false, cov);
 
-const base = await step('算法分配值（记录基线）', () => ev(`window.__T.allocRows().map(r=>r.v)`));
-
-/* ---------- 4. 手改 1 月 +2 → 字面生效、数量同步 ---------- */
-await step('1 月点两次 +：字面生效，数量同步为 12', () => ev(`(()=>{
-  window.__T.click('[data-act=alloc-inc][data-m="2026-01"]');
-  window.__T.click('[data-act=alloc-inc][data-m="2026-01"]');
-  const rows=window.__T.allocRows();
-  const S=window.__T.S();
-  return {一月:rows[0].v, 锁定:rows[0].lock, 合计:rows.reduce((a,b)=>a+b.v,0), n:S.sm.n, 其他月变了吗:rows.slice(1).map(r=>r.v).join(',')};
-})()`));
-const afterInc = await ev(`(()=>{const r=window.__T.allocRows();return {jan:r[0].v,others:r.slice(1).map(x=>x.v),n:window.__T.S().sm.n,sum:r.reduce((a,b)=>a+b.v,0)};})()`);
-ok('手写数字字面生效（1 月 = 基线 + 2，其他月份不动）',
-  afterInc.jan === base[0] + 2 && afterInc.sum === base.reduce((a, b) => a + b, 0) + 2, { base, afterInc });
-ok('「凭证个数」同步为合计', afterInc.n === afterInc.sum, afterInc);
-
-/* ---------- 5. 改数量回 10 → 未锁月份分摊 ---------- */
-await step('改数量为 10：未锁月份分摊，1 月保持锁定值', () => ev(`(()=>{
+const algo = await step('算法分配预览：抽 10、每月最少 1', () => ev(`(()=>{
   window.__T.setInput('#smN', 10);
-  const rows=window.__T.allocRows();
-  return {一月:rows[0].v, 合计:rows.reduce((a,b)=>a+b.v,0), n:window.__T.S().sm.n, 锁定:rows[0].lock};
+  const txt = ((document.querySelector('.alloc-line') || {}).innerText || '');
+  const i = txt.indexOf('合计');
+  let num = '';
+  for (let k = i + 2; k < txt.length; k++) { const ch = txt.charAt(k); if (ch >= '0' && ch <= '9') num += ch; else if (num) break; }
+  return {预览: txt.trim().slice(0, 90), 合计: num, n: window.__T.S().sm.n};
 })()`));
-const afterTen = await ev(`(()=>{const r=window.__T.allocRows();return {jan:r[0].v,sum:r.reduce((a,b)=>a+b.v,0),n:window.__T.S().sm.n};})()`);
-ok('分摊后合计 = 10 且 1 月锁定值不动', afterTen.sum === 10 && afterTen.n === 10 && afterTen.jan === base[0] + 2, afterTen);
+ok('分配预览只读，合计 = 目标 10', algo && +algo.合计 === 10 && algo.n === 10, algo);
 
-/* ---------- 6. 对不上则不让抽 ---------- */
-await step('目标改成 3（< 锁定 5）：标红 + 按钮禁用', () => ev(`(()=>{
+const small = await step('把数量改成 3：不标红、不禁用、没有分配表', () => ev(`(()=>{
   window.__T.setInput('#smN', 3);
-  const sum=document.querySelector('.alloc-sum');
-  return {合计文案:sum?sum.innerText.trim():'', 标红:sum?sum.className.indexOf('bad')>=0:false, 按钮禁用:window.__T.runDisabled()};
+  return {n: window.__T.S().sm.n, 按钮禁用: window.__T.runDisabled(),
+    分配表行: document.querySelectorAll('.alloc-row').length, 标红: !!document.querySelector('.alloc-sum.bad')};
 })()`));
-const bad = await ev(`(()=>{const s=document.querySelector('.alloc-sum');return {bad:s?s.className.indexOf('bad')>=0:false,disabled:window.__T.runDisabled(),txt:s?s.innerText.replace(/\\s+/g,' ').trim():''};})()`);
-ok('对不上时标红并禁用抽凭', bad.bad === true && bad.disabled === true, bad);
+ok('数量与月份分配不再互相牵制', small && small.按钮禁用 === false && small.分配表行 === 0 && small.标红 === false, small);
+await step('数量恢复 10', () => ev(`(()=>{ window.__T.setInput('#smN', 10); return window.__T.S().sm.n; })()`));
 
-await step('按算法重算：锁消失、恢复按目标 10 分配', () => ev(`(()=>{
-  window.__T.click('[data-act=alloc-recalc]');
-  window.__T.setInput('#smN', 10);
-  const rows=window.__T.allocRows();
-  return {行数:rows.length, 合计:rows.reduce((a,b)=>a+b.v,0), 锁:rows.filter(r=>r.lock).length, n:window.__T.S().sm.n, 按钮禁用:window.__T.runDisabled()};
-})()`));
-
-/* ---------- 7. 大金额覆盖 + 分布图 ---------- */
-await step('打开大金额覆盖：点状图与读数', () => ev(`(()=>{
+/* ---------- 4. 大金额覆盖：金额按哪一组 + 名额个数 + 滑轨 ---------- */
+const amtUi = await step('打开大金额覆盖：组选择 / X% / 名额个数 / 滑轨', () => ev(`(()=>{
   document.querySelector('#amtOn').click();
-  const cv=document.getElementById('amtPlot');
-  return {开:window.__T.S().sm.amtOn, 有画布:!!cv, 画布宽:cv?cv.width:0,
-    读数:(document.querySelector('.amt-ro')||{}).innerText.replace(/\\s+/g,' ').trim(),
-    参数:!!document.querySelector('#amtTop') && !!document.querySelector('#amtQuota')};
+  const sel = document.querySelector('#amtGroup');
+  return {
+    开: window.__T.S().sm.amtOn,
+    组选项: sel ? [...sel.options].map(function (o) { return o.text.slice(0, 16); }) : [],
+    X输入: !!document.querySelector('#amtTop'),
+    名额输入: !!document.querySelector('#amtQuotaN'),
+    占比: ((document.querySelector('.pctnote') || {}).innerText || '').trim(),
+    滑轨: !!document.querySelector('#amtRail') && !!document.querySelector('#amtHandle'),
+    画布: !!document.getElementById('amtPlot'),
+    快捷chip: document.querySelectorAll('[data-act=amt-top],[data-act=amt-quota],[data-act=amt-mode]').length,
+    借贷口径切换: document.querySelectorAll('.amt-mode-row').length
+  };
 })()`));
+ok('金额覆盖界面：可选组、名额填个数、有滑轨、无快捷 chip、无借/贷口径切换',
+  amtUi && amtUi.组选项.length === 2 && amtUi.名额输入 && amtUi.滑轨 && amtUi.快捷chip === 0 && amtUi.借贷口径切换 === 0, amtUi);
 
-const ro25 = await ev(`(document.querySelector('.amt-ro')||{}).innerText.replace(/\\s+/g,' ').trim()`);
-await step('切「贷方」口径 → 阈值与点数随口径变', () => ev(`(()=>{
-  const before=document.querySelector('.amt-ro').innerText;
-  window.__T.click('[data-act=amt-mode][data-v=credit]');
-  const after=document.querySelector('.amt-ro').innerText;
-  return {口径:window.__T.S().sm.amtMode, 变化:before!==after, 读数:after.replace(/\\s+/g,' ').trim()};
+const grp = await step('切到组 2 → 阈值与读数变', () => ev(`(()=>{
+  const before = (document.querySelector('.amt-ro') || {}).innerText || '';
+  const sel = document.querySelector('#amtGroup');
+  const vals = [...sel.options].map(function (o) { return o.value; }).filter(function (v) { return v !== 'row'; });
+  sel.value = vals[1];
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  const after = (document.querySelector('.amt-ro') || {}).innerText || '';
+  return {组: window.__T.S().sm.amtGroup, 变化: before !== after, 读数: after.trim().slice(0, 70)};
 })()`));
-const roCredit = await ev(`(()=>{const a=document.querySelector('.amt-ro').innerText; window.__T.click('[data-act=amt-mode][data-v=max]'); return a.replace(/\\s+/g,' ').trim();})()`);
-ok('贷方口径阈值低于取大（贷方 = 借方 × 0.95）', /¥6,650/.test(roCredit) && /最小 ¥950/.test(roCredit), roCredit);
+ok('切换金额口径组后读数变化', grp && grp.变化 === true, grp);
 
-await step('点 50% 快捷：大额池阈值下降', () => ev(`(()=>{
-  const g=(sel)=>{const m=document.querySelector('.amt-ro').innerText.match(/¥([\\d.,]+\\s*[万|亿]?)/g)||[];return m;};
-  const before=document.querySelector('.amt-ro').innerText;
-  window.__T.click('[data-act=amt-top][data-v="50"]');
-  const after=document.querySelector('.amt-ro').innerText;
-  return {X:window.__T.S().sm.amtTopPct, 变了吗:before!==after};
+const quota = await step('名额填 5 → 占比显示 50%', () => ev(`(()=>{
+  window.__T.setInput('#amtQuotaN', 5);
+  return {N: window.__T.S().sm.amtQuotaN, 占比: ((document.querySelector('.pctnote') || {}).innerText || '').trim()};
 })()`));
+ok('名额按个数填，占比自动显示', quota && quota.N === 5 && quota.占比.indexOf('50%') >= 0, quota);
 
-/* ---------- 8. 抽凭：批次里带分配 / 金额 / 代表行 ---------- */
-await step('确认抽凭 → 批次记录', () => ev(`(async()=>{
+/* ---------- 5. 抽凭：批次 + 代表行快照 ---------- */
+await step('确认抽凭', () => ev(`(async()=>{
   document.querySelector('[data-act=run-sample]').click();
-  await new Promise(r=>setTimeout(r,400));
-  const l=window.__T.l(); const b=l.batches[l.batches.length-1];
-  return {抽中:b.keys.length, 分配:b.monthAlloc, 金额参数:b.sm, 组快照:(b.groups||[]).map(g=>g.title), 抽样集:l.pool.length};
+  await new Promise(function (r) { setTimeout(r, 400); });
+  const l = window.__T.l();
+  return {抽中: l.batches[l.batches.length - 1].keys.length, 抽样集: l.pool.length};
 })()`, true));
 
 const run = await ev(`(()=>{const l=window.__T.l();const b=l.batches[l.batches.length-1];
-  return {keys:b.keys.length, allocKeys:Object.keys(b.monthAlloc||{}).length, amtOn:!!(b.sm&&b.sm.amtOn), groups:(b.groups||[]).length,
-    repsWith:l.pool.filter(p=>(p.reps||[]).length===2).length, pool:l.pool.length};})()`);
-ok('批次记录分配 / 金额 / 条件组快照', run.allocKeys === 8 && run.amtOn === true && run.groups === 2, run);
-ok('抽样集里每条都有 2 组代表行快照', run.pool > 0 && run.repsWith === run.pool, run);
+  const ah=(b.sm&&b.sm.amtHit)||{};
+  return {keys:b.keys.length, 有monthAlloc: !!b.monthAlloc, minPer:b.minPer, amtOn:!!(b.sm&&b.sm.amtOn),
+    quotaN:b.sm&&b.sm.amtQuotaN, group:b.sm&&b.sm.amtGroup,
+    amtHitSum: Object.keys(ah).reduce(function(a,k){return a+ah[k];},0),
+    groups:(b.groups||[]).length,
+    repsWith:l.pool.filter(function(p){return (p.reps||[]).length===2 && p.reps.every(function(r){return r.amt!=null;});}).length,
+    pool:l.pool.length};})()`);
+ok('批次：不再有 monthAlloc，有每月最少 / 名额个数 / 金额口径组',
+  run.有monthAlloc === false && run.minPer === 1 && run.quotaN === 5 && run.amtOn === true && run.group !== 'row', run);
+ok('大额命中合计 = 填的个数 5（跨月最大余数法）', run.amtHitSum === 5, run.amtHitSum);
+ok('抽样集每条都有 2 组代表行快照（含金额）', run.pool > 0 && run.repsWith === run.pool, run);
 
-/* ---------- 9. 分块导出 ---------- */
-const sh2 = await ev(`(()=>{
-  const d=window.__T.sheet('抽样明细');
-  const titles=d.rows.filter(r=>typeof r[0]==='string' && /^\\d+ · /.test(r[0])).map(r=>r[0]);
-  const hdr=d.rows[1];
-  const k1=hdr.indexOf('PwC编号'), k2=hdr.indexOf('科目名称'), hh=hdr.indexOf('组内命中行');
-  const body=(from)=>{const out=[];for(let i=from;i<d.rows.length;i++){const r=d.rows[i];if(typeof r[0]==='string'&&/^\\d+ · /.test(r[0]))break;if(r[0]==='样本编号')continue;if(r[k1])out.push(r);}return out;};
-  const b1=body(2);
-  const i2=d.rows.findIndex((r,i)=>i>2 && typeof r[0]==='string' && /^2 · /.test(r[0]));
-  const b2=body(i2+1);
-  const uniq=a=>[...new Set(a)];
-  return {
-    块数:titles.length, 有命中列:hh>=0,
-    同序: JSON.stringify(b1.map(r=>r[k1]))===JSON.stringify(b2.map(r=>r[k1])),
-    块1科目:uniq(b1.map(r=>r[k2])), 块2科目:uniq(b2.map(r=>r[k2])),
-    命中:uniq(b1.map(r=>r[hh])), 行数:b1.length+'/'+b2.length,
-    标题:titles.map(s=>s.slice(0,18)), 合并数:(d.merges||[]).length,
-    底稿块数:window.__T.sheet('底稿粘贴').rows.filter(r=>typeof r[0]==='string'&&/^\\d+ · /.test(r[0])).length
-  };
+/* ---------- 6. 分块导出：代表行 = 组内命中行中金额最大的一行 ---------- */
+const chk = await ev(`(()=>{
+  const l = window.__WB.S.lists[0];
+  const d = window.__T.sheet('抽样明细');
+  const titleIdx = Object.keys(d.titleRows || {}).map(Number).sort(function (a, b) { return a - b; });
+  const hdr = d.rows[titleIdx[0] + 1];
+  const kKey = hdr.indexOf('PwC编号'), kSub = hdr.indexOf('科目名称'), kD = hdr.indexOf('借方'),
+        kDS = hdr.indexOf('借方合计'), kHits = hdr.indexOf('组内命中行'), kRowNo = hdr.indexOf('原表行号');
+  const b1 = [];
+  for (let i = titleIdx[0] + 2; i < d.rows.length; i++) {
+    if (titleIdx.indexOf(i) >= 0) break;
+    const r = d.rows[i];
+    if (r[kKey]) b1.push(r);
+  }
+  const H = function (n) { return l.headers.indexOf(n); };
+  const sub = H('科目名称'), dCol = H('借方');
+  let bad = 0, checked = 0;
+  b1.forEach(function (r) {
+    const v = l._c.byKey.get(r[kKey]);
+    let best = -1, bestAmt = -Infinity;
+    v.rows.forEach(function (ri) {
+      const s = String(l.rows[ri][sub] || '');
+      const a = Number(l.rows[ri][dCol]) || 0;
+      if (s.indexOf('应收账款') >= 0 && a > 0) {
+        if (a > bestAmt || (a === bestAmt && ri < best)) { bestAmt = a; best = ri; }
+      }
+    });
+    if (best < 0) return;
+    checked++;
+    if (Number(r[kD]) !== bestAmt) bad++;
+    if (kRowNo >= 0 && l.rowNos && l.rowNos[best] !== r[kRowNo]) bad++;
+  });
+  return {块数: titleIdx.length, 块1行数: b1.length, 校验: checked, 不一致: bad,
+    有借方列: kD >= 0, 有合计列: kDS >= 0, 有命中列: kHits >= 0,
+    块1科目: [...new Set(b1.map(function (r) { return r[kSub]; }))],
+    合并数: (d.merges || []).length,
+    底稿块数: Object.keys((window.__T.sheet('底稿粘贴').titleRows) || {}).length};
 })()`);
+ok('抽样明细分两块、带块标题与「组内命中行」列', chk.块数 === 2 && chk.有命中列 === true && chk.合并数 === 2, chk);
+ok('块 1 代表行 = 组 1 命中行中金额最大的一行（借方列与原表行号都对得上）',
+  chk.校验 > 0 && chk.不一致 === 0 && chk.有借方列 === true && chk.有合计列 === true, chk);
+ok('底稿粘贴同样分两块', chk.底稿块数 === 2, chk.底稿块数);
 
-ok('抽样明细分两块、带块标题与「组内命中行」列',
-  sh2.块数 === 2 && sh2.有命中列 === true && sh2.合并数 === 2, sh2);
-ok('两块凭证顺序完全一致', sh2.同序 === true, sh2.行数);
-ok('块 1 代表行是应收账款行、块 2 是收入行',
-  JSON.stringify(sh2.块1科目) === JSON.stringify(['应收账款']) &&
-  JSON.stringify(sh2.块2科目) === JSON.stringify(['主营业务收入']), { b1: sh2.块1科目, b2: sh2.块2科目 });
-ok('组内命中行 = 1', JSON.stringify(sh2.命中) === JSON.stringify([1]), sh2.命中);
-ok('底稿粘贴同样分两块', sh2.底稿块数 === 2, sh2.底稿块数);
-
-/* ---------- 10. 参数页 ---------- */
-await step('抽样参数含 月份分配 / 大金额覆盖 / 分块说明', () => ev(`(()=>{
-  const p=window.__T.sheet('抽样参数');
-  const keys=p.rows.map(r=>r[0]);
-  const get=k=>{const r=p.rows.filter(x=>x[0]===k)[0];return r?r[1]:'';};
-  return {有分配:keys.includes('月份分配'), 分配:get('月份分配'),
-    有金额:keys.includes('大金额覆盖'), 金额:get('大金额覆盖'),
-    分块:get('分块说明').slice(0,30), 口径:get('抽样明细口径').slice(0,20)};
+/* ---------- 7. 参数页 ---------- */
+const prm = await step('抽样参数：覆盖月份 / 每月最少 / 金额按组 / 口径说明', () => ev(`(()=>{
+  const p = window.__T.sheet('抽样参数');
+  const keys = p.rows.map(function (r) { return r[0]; });
+  const get = function (k) { const r = p.rows.filter(function (x) { return x[0] === k; })[0]; return r ? r[1] : ''; };
+  return {有覆盖月份: keys.indexOf('覆盖月份') >= 0, 覆盖月份: get('覆盖月份'), 每月最少: get('每月最少'),
+    有月份分配: keys.indexOf('月份分配') >= 0, 金额: get('大金额覆盖'), 口径: get('抽样明细口径').slice(0, 46)};
 })()`));
-
-/* ---------- 11. 关掉月份覆盖后，残留分配不拦抽凭 ---------- */
-await step('关掉月份覆盖：残留的手改分配不再禁用抽凭', () => ev(`(()=>{
-  const S=window.__T.S();
-  S.sm.alloc={'2026-01':5}; S.sm.lock=['2026-01']; S.sm.n=3; S.sm.coverage=false;
-  document.querySelector('.tabs button[data-tab=sample]').click();
-  const off=window.__T.runDisabled();
-  S.sm.coverage=true; window.__WB.render();
-  const on=window.__T.runDisabled();
-  return {关覆盖时禁用:off, 开覆盖时禁用:on};
-})()`));
-
-/* ---------- 12. 面板滚动（条件组多了不被裁）---------- */
-await step('条件区可滚动：卡片限高 + 内部滚动（组多也不被裁）', () => ev(`(()=>{
-  const l=window.__WB.S.lists[0];
-  const ci=l.headers.indexOf('摘要');
-  for(let i=0;i<4;i++) l.filters.vgroups.push({id:'pad'+i,name:'填充'+i,on:true,logic:'AND',
-    conds:[{col:ci,op:'contains',v:'确认',on:true}]});
-  document.querySelector('.tabs button[data-tab=data]').click();
-  const card=document.querySelector('.panel-body.flexcol > .fcard');
-  const body=card?card.querySelector('.fcard-body'):null;
-  const cs=body?getComputedStyle(body):null;
-  const h=card?Math.round(card.getBoundingClientRect().height):0;
-  return {组数:l.filters.vgroups.length, 卡高:h, 可视高:window.innerHeight,
-    overflowY:cs?cs.overflowY:'', 可滚:body?body.scrollHeight>body.clientHeight:false,
-    限高内: h < window.innerHeight*0.75};
-})()`));
+ok('参数页不再出「月份分配」，写覆盖月份 / 每月最少 / 金额按组',
+  prm && prm.有覆盖月份 === true && prm.有月份分配 === false && prm.金额.indexOf('金额按') >= 0 && prm.口径.indexOf('金额最大') >= 0, prm);
 
 if (errs.length) { console.log('\n✘ 运行期报错：\n' + errs.join('\n')); fail++; }
 else console.log('\n✔ 无运行期报错');

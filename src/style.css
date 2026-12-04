@@ -439,48 +439,38 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ov-h .note { color: var(--ink-3); }
 .ov-t { font-size: 12px; color: #1c2430; font-weight: 600; }
 
-.alloc-tbl { margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.alloc-row { display: flex; align-items: center; gap: 4px; padding: 3px 6px; font-size: 11.5px; border-bottom: 1px solid #f4f6f8; }
-.alloc-row:last-child { border-bottom: 0; }
-.alloc-row.locked { background: #fffdf8; }
-.alloc-row .am { width: 30px; color: var(--ink-2); font-weight: 600; flex: 0 0 auto; }
-.alloc-row .stp {
-  width: 18px; height: 20px; line-height: 1; border: 1px solid var(--line-strong); background: #fff;
-  border-radius: 3px; color: var(--ink-2); font-size: 12px; padding: 0; flex: 0 0 auto;
-}
-.alloc-row .stp:hover:not(:disabled) { border-color: var(--accent-line); color: var(--accent); }
-.alloc-row .stp:disabled { opacity: .35; }
-.alloc-row .avl {
-  width: 40px; height: 20px; text-align: center; border: 1px solid var(--line-strong); border-radius: 3px;
-  font-size: 11.5px; font-variant-numeric: tabular-nums; padding: 0 2px; flex: 0 0 auto; background: #fff;
-}
-.alloc-row .avl:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); }
-.alloc-row .apop { color: #a6adb8; font-size: 10.5px; width: 34px; flex: 0 0 auto; }
-.alloc-row .abar { flex: 1; min-width: 30px; height: 6px; background: #f0f2f5; border-radius: 3px; position: relative; }
-.alloc-row .abar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
-.alloc-row .abar u { position: absolute; top: -2px; bottom: -2px; width: 1px; background: #c9ced6; }
-.alloc-row .asplit { color: var(--ink-3); font-size: 10.5px; flex: 0 0 86px; width: 86px; text-align: right; }
-.alloc-row .asplit b { color: var(--accent); }
-.alloc-row .lk { width: 16px; text-align: center; font-size: 10px; border: 0; background: none; padding: 0; opacity: .9; flex: 0 0 auto; }
-.alloc-sum { margin-top: 6px; font-size: 11.5px; color: var(--ink-2); }
-.alloc-sum b { font-variant-numeric: tabular-nums; color: var(--ink); }
-.alloc-sum.bad { color: var(--red); }
-.alloc-sum.bad b { color: var(--red); }
-
 .amt-params { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 7px 0 0; font-size: 11.5px; }
 .amt-params label { color: var(--ink-2); }
+.amt-params .mlabel { color: var(--ink-2); }
 .amt-params input[type=number] {
   width: 46px; height: 22px; text-align: center; border: 1px solid var(--line-strong);
   border-radius: 3px; font-size: 11.5px; font-variant-numeric: tabular-nums; padding: 0 2px;
 }
+.amt-params select {
+  max-width: 330px; height: 22px; border: 1px solid var(--line-strong); border-radius: 3px;
+  font-size: 11.5px; background: #fff; padding: 0 4px; color: var(--ink);
+}
 .amt-params .unit { color: var(--ink-3); margin-left: -2px; margin-right: 4px; }
-.amt-params .qv { display: inline-flex; gap: 3px; }
-.amt-params .qv .btn.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
-.amt-mode-row { margin-top: 6px; }
-.amt-mode-row .mlabel { color: var(--ink-2); }
-.amt-mode-row .seg button { font-size: 11px; padding: 3px 9px; border: 0; background: none; color: var(--ink-2); }
-.amt-mode-row .seg button.on { background: var(--accent); color: #fff; }
-.amt-mode-row .dots { margin-left: auto; color: var(--ink-3); font-size: 10.5px; }
+.amt-params .pctnote { color: var(--accent); font-variant-numeric: tabular-nums; }
+.amt-params .dots { margin-left: auto; color: var(--ink-3); font-size: 10.5px; }
+
+/* 阈值滑轨（v1.0）：轨道与图的横轴同宽，手柄位置 = 阈值虚线位置 */
+.amt-track { position: relative; padding: 6px 0 18px; background: #fbfcfd; border-top: 1px solid #f0f2f5; user-select: none; -webkit-user-select: none; }
+.tk-rail { position: relative; height: 18px; cursor: pointer; }
+.tk-rail::before { content: ""; position: absolute; left: 8px; right: 8px; top: 8px; height: 2px; background: #e3e6eb; border-radius: 1px; }
+.tk-fill { position: absolute; top: 8px; height: 2px; right: 8px; background: var(--accent); border-radius: 1px; }
+.tk-handle { position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; padding: 0; border: 0; background: none; cursor: ew-resize; }
+.tk-handle::before {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; box-sizing: border-box;
+  background: #fff; border: 2px solid var(--accent); border-radius: 2px; transform: rotate(45deg);
+}
+.tk-handle::after {
+  content: attr(data-label); position: absolute; left: 50%; top: 20px; transform: translateX(-50%);
+  font-size: 10px; line-height: 1; color: var(--accent); white-space: nowrap; pointer-events: none;
+}
+.tk-handle:focus { outline: none; }
+.tk-handle:focus::before { box-shadow: 0 0 0 3px var(--accent-soft); }
+
 .amt-plot-wrap { position: relative; margin-top: 7px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; overflow: hidden; }
 .amt-plot-wrap canvas { display: block; width: 100%; cursor: crosshair; }
 .amt-tip {
@@ -794,12 +784,13 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .fld-preview td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- 筛选面板 v0.4：条件卡 + 保存条 + 全局筛选组库 ---------- */
-.panel-body.flexcol { display: flex; flex-direction: column; overflow: hidden; padding: 10px 10px 0; }
+.panel-body.flexcol { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 10px 0; }
 .fcard { border: 1px solid var(--line); border-radius: 7px; background: #fff; box-shadow: 0 1px 2px rgba(20,30,45,.04); flex: 0 0 auto; }
-/* v0.8：条件卡最多占 58%，超出在卡内滚动——组再多也不会被裁掉、也不会把筛选组库挤没 */
-.panel-body.flexcol > .fcard { flex: 0 1 auto; max-height: 58%; min-height: 96px; display: flex; flex-direction: column; }
-.panel-body.flexcol > .fcard > .fcard-head { flex: 0 0 auto; }
-.panel-body.flexcol > .fcard > .fcard-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+/* v1.0：条件卡不再限高、内部不滚动——整个右栏只有一个滚动条，内容多就往下铺。
+   回归约束：面板自身 overflow-y:auto，绝不能回到「不收缩 + 父级 overflow:hidden」的静默裁切（v0.8 坑 #14） */
+.panel-body.flexcol > .fcard { flex: 0 0 auto; }
+.panel-body.flexcol > .fcard > .fcard-body { flex: 0 0 auto; min-height: 0; overflow: visible; }
+.fcard-head { flex: 0 0 auto; }
 .fcard-head {
   display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-bottom: 1px solid #f0f2f5;
   font-size: 11.5px; font-weight: 700; color: var(--ink-2); background: #fcfcfd; border-radius: 7px 7px 0 0;
@@ -825,11 +816,11 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 #groupCat { flex: 0 0 46%; }
 #groupOver { flex: 0 0 31%; color: var(--ink-3); font-size: 11.5px; }
 
-.lib-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 9px; }
+.lib-wrap { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 9px; }
 .lib-wrap .pblock-title { margin-bottom: 7px; }
 .lib-search { display: flex; gap: 5px; margin-bottom: 7px; flex: 0 0 auto; }
 .lib-search input { flex: 1; min-width: 0; border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 7px; font-size: 12px; }
-.lib-scroll { flex: 1; overflow: auto; min-height: 0; padding-bottom: 10px; }
+.lib-scroll { flex: 0 0 auto; overflow: visible; padding-bottom: 10px; }
 .grp { margin-bottom: 8px; }
 .grp-h {
   display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--ink-2);

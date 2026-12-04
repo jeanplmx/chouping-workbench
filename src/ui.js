@@ -78,8 +78,7 @@
     sm: {
       scope: 'filtered', n: 10, coverage: false, months: null,
       minPerMonth: 1, seed: '', excludePool: true,
-      alloc: null, lock: [],              // v0.8 月份分配：字面值 + 锁定月份（null = 纯算法）
-      amtOn: false, amtTopPct: 25, amtQuota: 50, amtMode: 'max'   // v0.8 大金额覆盖
+      amtOn: false, amtTopPct: 25, amtQuotaN: 0, amtGroup: 'row'   // v1.0 大金额覆盖：名额填个数；金额按哪一组
     },
     lastRun: {},
     popover: null
@@ -464,13 +463,26 @@
     $('#btnExport').disabled = !(l.pool && l.pool.length);
   }
 
+  /* v1.0：清单固定按名称升序——英文 / 数字开头的排在前，中文按拼音首字母。
+   * 不能只靠 localeCompare('zh-Hans-CN')：实测 ICU 下拉丁字母会排到汉字之后，
+   * 与需求文档 §7 第 57 项「英文 / 数字在前」不符，所以先把首字符分类再比。 */
+  function listNameAsc(a, b) {
+    var x = String(a.name || ''), y = String(b.name || '');
+    var kx = /^[A-Za-z0-9]/.test(x) ? 0 : 1, ky = /^[A-Za-z0-9]/.test(y) ? 0 : 1;
+    if (kx !== ky) return kx - ky;
+    var c = x.localeCompare(y, 'zh-Hans-CN');
+    if (c) return c;
+    return x < y ? -1 : (x > y ? 1 : 0);   /* 排序等价时按码位兜底，保证顺序稳定 */
+  }
+
   function renderSidebar() {
     var box = $('#listItems');
     if (!S.lists.length) {
       box.innerHTML = '<div class="empty-hint">还没有清单。<br>点击右上角 <b>＋</b> 上传合同台账或序时账。</div>';
       return;
     }
-    box.innerHTML = S.lists.map(function (l) {
+    var sorted = S.lists.slice().sort(listNameAsc);
+    box.innerHTML = sorted.map(function (l) {
       var c = ensureDerived(l);
       var np = (l.pool || []).length;
       return '<div class="list-item' + (l.id === S.activeId ? ' active' : '') + '" data-act="pick-list" data-id="' + l.id + '">' +
@@ -1163,18 +1175,74 @@
     return c._sums;
   }
 
-  /** 金额取值函数：按口径返回 v => 金额 */
-  function amountFn(l, mode) {
+  /** 行金额（v1.0）：max(该行借方, 该行贷方)——一行只可能一方有值 */
+  function rowAmount(l, ri) {
     var s = voucherSums(l);
+    var d = s.dCol >= 0 ? Number(l.rows[ri][s.dCol]) : NaN;
+    var c2 = s.cCol >= 0 ? Number(l.rows[ri][s.cCol]) : NaN;
+    var a = Math.max(isFinite(d) ? d : 0, isFinite(c2) ? c2 : 0);
+    return isFinite(a) ? a : 0;
+  }
+
+  /** 金额口径用的「命中行」：范围=筛选结果时先与筛选命中行取交，再按所选组条件过滤 */
+  function hitRowsOf(l, v, gid) {
+    var rows = v.rows;
+    if (S.sm.scope !== 'all') {
+      var inF = new Set(filteredIdx(l));
+      rows = rows.filter(function (ri) { return inF.has(ri); });
+    }
+    if (gid && gid !== 'row') {
+      var g = (l.filters.vgroups || []).filter(function (x) { return x.id === gid && x.on !== false; })[0];
+      if (g) {
+        var c = ensureDerived(l);
+        var conds = actConds(g.conds);
+        if (conds.length) {
+          rows = rows.filter(function (ri) { return condsHit(l.rows[ri], conds, g.logic, l, c.keys[ri]); });
+        }
+      }
+    }
+    return rows;
+  }
+
+  /** 代表行（v1.0）：命中行中金额最大的一行；并列取原表行号小者；无命中 → 凭证内金额最大的一行 */
+  function repRowOf(l, v, gid) {
+    var hits = hitRowsOf(l, v, gid);
+    var pool = hits.length ? hits : v.rows;
+    var best = pool[0], bestAmt = -Infinity;
+    for (var i = 0; i < pool.length; i++) {
+      var a = rowAmount(l, pool[i]);
+      if (a > bestAmt || (a === bestAmt && pool[i] < best)) { bestAmt = a; best = pool[i]; }
+    }
+    return { row: best, amt: isFinite(bestAmt) ? bestAmt : 0, hits: hits.length, fallback: !hits.length };
+  }
+
+  /** 金额取值函数（v1.0）：v => 代表行金额。抽凭、点状图、导出共用这一套，不允许各自实现 */
+  function amountFn(l, gid) {
+    var cache = new Map();
     return function (v) {
-      var d = s.dm.get(v.key) || 0, c2 = s.cm.get(v.key) || 0;
-      if (mode === 'debit') return d;
-      if (mode === 'credit') return c2;
-      return Math.max(d, c2);
+      if (cache.has(v.key)) return cache.get(v.key);
+      var r = repRowOf(l, v, gid);
+      cache.set(v.key, r.amt);
+      return r.amt;
     };
   }
 
-  function amtModeLabel(m) { return m === 'debit' ? '借方' : (m === 'credit' ? '贷方' : '取大'); }
+  /** 「金额按哪一组」的可选项：按凭证筛选且有条件组时列组，否则固定「当前筛选命中的行」 */
+  function amtGroupOptions(l) {
+    var gs = exportGroups(l);
+    if (!gs.length) return [{ id: 'row', label: '当前筛选命中的行' }];
+    return gs.map(function (g, i) {
+      return { id: g.id, label: '组 ' + (i + 1) + ' · ' + groupSentence(l, actConds(g.conds), g.logic) };
+    });
+  }
+
+  /** 当前生效的金额口径组 id：组被删 / 不存在 → 回退到第一项（有组时即组 1） */
+  function ensureAmtGroup(l) {
+    var opts = amtGroupOptions(l);
+    var hit = opts.filter(function (o) { return o.id === S.sm.amtGroup; })[0];
+    if (!hit) S.sm.amtGroup = opts[0].id;
+    return S.sm.amtGroup;
+  }
 
   /* ---- 代表行快照（v0.8）---- */
   /** 导出用的块：只认用户建的条件组（含行条件那个隐式组时太长，不拆块） */
@@ -1185,7 +1253,7 @@
     });
   }
 
-  /** 一个凭证在每组里命中的第一行 + 命中条数 */
+  /** 一个凭证在每组里的代表行（v1.0：命中行中金额最大的一行）+ 命中条数 + 该行金额 */
   function buildReps(l, v) {
     var gs = exportGroups(l);
     if (!gs.length) return [];
@@ -1196,12 +1264,18 @@
       v.rows.forEach(function (ri) {
         if (condsHit(l.rows[ri], conds, g.logic, l, c.keys[ri])) hits.push(ri);
       });
-      var row = hits.length ? Math.min.apply(null, hits) : v.rows[0];
+      var pool = hits.length ? hits : v.rows;
+      var best = pool[0], bestAmt = -Infinity;
+      pool.forEach(function (ri) {
+        var a = rowAmount(l, ri);
+        if (a > bestAmt || (a === bestAmt && ri < best)) { bestAmt = a; best = ri; }
+      });
       return {
         gid: g.id,
         title: groupSentence(l, conds, g.logic),
-        row: row,
-        hits: hits.length
+        row: best,
+        hits: hits.length,
+        amt: isFinite(bestAmt) ? bestAmt : 0
       };
     });
   }
@@ -1231,10 +1305,10 @@
     if (reps && reps.length) {
       var hit = null;
       reps.forEach(function (r) { if (r.gid === gid) hit = r; });
-      if (hit) return { row: hit.row, hits: hit.hits };
-      return { row: reps[idx] ? reps[idx].row : it.rep, hits: reps[idx] ? reps[idx].hits : 0 };
+      if (hit) return { row: hit.row, hits: hit.hits, amt: hit.amt };
+      return { row: reps[idx] ? reps[idx].row : it.rep, hits: reps[idx] ? reps[idx].hits : 0, amt: reps[idx] ? reps[idx].amt : null };
     }
-    return { row: it.rep, hits: 0 };
+    return { row: it.rep, hits: 0, amt: null };
   }
 
   function population(l) {
@@ -1262,9 +1336,8 @@
       minPerMonth: S.sm.minPerMonth,
       seed: seed,
       excludeKeys: ex,
-      alloc: (months && S.sm.alloc) ? S.sm.alloc : null,
-      sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quota: S.sm.amtQuota } : null,
-      amountFn: amountFn(l, S.sm.amtMode)
+      sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quotaN: S.sm.amtQuotaN } : null,
+      amountFn: amountFn(l, ensureAmtGroup(l))
     });
   }
 
@@ -1306,8 +1379,6 @@
     var avail = pop.vouchers.filter(function (v) { return !(S.sm.excludePool && ex.has(v.key)); });
     if (S.sm.months == null) S.sm.months = pop.stats.months.slice();
     var dr = currentDraw(l);
-    var alloc = {};
-    dr.byMonth.forEach(function (b) { alloc[b.month] = b; });
     var willDraw = dr.picked.length;
 
     var html = '<div class="sample-scroll">';
@@ -1335,11 +1406,10 @@
 
     // 3 覆盖策略：月份 → 大金额（v0.8）
     var months = pop.stats.months;
-    var as = allocState(l, dr);
     html += '<div class="card"><div class="card-title"><span class="step">3</span>覆盖策略' +
       '<span class="right">先按月分名额，再在月内偏向大额</span></div>';
 
-    /* 3.1 月份覆盖 */
+    /* 3.1 月份覆盖（v1.0 回退到 v0.7：开关 + 月份 chip + 每月最少 + 全选月份；分配只读预览） */
     html += '<div class="ov-sec"><div class="ov-h"><label class="switch"><input type="checkbox" id="smCover"' + (S.sm.coverage ? ' checked' : '') + ' data-act="toggle-cover">' +
       '<span class="track"></span><span class="ov-t">尽量覆盖所有月份</span></label>' +
       '<span class="note">勾选后可指定月份，并在每月之间分配名额</span></div>';
@@ -1355,22 +1425,15 @@
             C.monthShort(m) + '<em>' + cnt + '</em></button>';
         }).join('') + '</div>';
         html += '<div class="field" style="margin-bottom:6px"><label>每月最少</label>' +
-          '<input type="number" id="smMin" min="0" step="1" value="' + S.sm.minPerMonth + '"><span class="unit">个</span>' +
-          '<button class="btn sm" data-act="cover-month-all">全选月份</button>' +
-          '<button class="btn sm ghost" data-act="alloc-recalc">按算法重算</button></div>';
-        html += allocTableHTML(as);
-        html += '<div class="alloc-sum' + (as.excess ? ' bad' : '') + '">' +
-          (as.excess
-            ? '锁定合计 <b>' + as.lockedSum + '</b> &gt; 目标 <b>' + S.sm.n + '</b>，请调小锁定月份或点「按算法重算」'
-            : '合计 <b>' + as.total + '</b> 个 · 目标 <b>' + S.sm.n + '</b>' +
-              (S.sm.alloc ? '（手改后已同步）' : '（算法分配）')) +
-          '</div>';
+          '<input type="number" id="smMin" min="0" step="1" value="' + S.sm.minPerMonth + '"><span class="unit">个凭证</span>' +
+          '<button class="btn sm" data-act="cover-month-all">全选月份</button></div>';
+        html += '<div class="alloc-line">' + allocPreviewText(dr) + allocPreviewBars(dr) + '</div>';
       }
     }
     html += '</div>';
 
     /* 3.2 大金额覆盖 */
-    html += '<div class="ov-sec ov-amt">' + amtBlockHTML(l, as) + '</div>';
+    html += '<div class="ov-sec ov-amt">' + amtBlockHTML(l, dr) + '</div>';
     html += '</div>';
 
     // 4 抽样明细字段
@@ -1405,7 +1468,7 @@
             return '<td class="' + (num ? 'num' : '') + '" title="' + esc(disp) + '">' + esc(disp) + '</td>';
           }).join('') + '</tr>';
         }).join('') + '</tbody></table></div>';
-      html += '<div class="field" style="margin:6px 0 0"><span class="note">预览前 3 条 · 借方/贷方取整张凭证合计，其余字段取该凭证第一条分录 · 数量 ' + si.items.length + ' 条</span></div>';
+      html += '<div class="field" style="margin:6px 0 0"><span class="note">预览前 3 条 · 借方/贷方与其余字段均取代表行 · 数量 ' + si.items.length + ' 条</span></div>';
     } else {
       html += '<div class="cond-empty" style="margin-top:2px">抽样集为空，抽凭后可在这里预览。</div>';
     }
@@ -1429,15 +1492,13 @@
       emptyTip = '<div class="diag-msg warn">范围内 ' + nf(pop.vouchers.length) + ' 个凭证都已在抽样集中。可以关闭下方「跳过抽样集中已有的凭证」，或切换抽样范围后再抽。</div>';
     }
     html += '<div class="card" style="padding:12px 14px">' + emptyTip +
-      (as.excess ? '<div class="diag-msg err">月份分配对不上：锁定合计 <b>' + as.lockedSum + '</b> 个，但目标只有 <b>' + S.sm.n + '</b> 个。请调小锁定月份，或点「按算法重算」。</div>' : '') +
       '<div class="run-bar">' +
-      '<button class="btn primary lg" data-act="run-sample"' + (avail.length && !as.excess ? '' : ' disabled') + '>确认抽凭</button>' +
-      '<div class="tip">' + (avail.length && !as.excess ?
+      '<button class="btn primary lg" data-act="run-sample"' + (avail.length ? '' : ' disabled') + '>确认抽凭</button>' +
+      '<div class="tip">' + (avail.length ?
         ('将从 <b>' + nf(avail.length) + '</b> 个可抽凭证中抽取 <b>' + nf(willDraw) + '</b> 个' +
           (S.sm.coverage && months.length ? '，覆盖 ' + (S.sm.months || []).length + ' 个月份' : '') +
           (S.sm.amtOn ? '，其中 <b>' + nf(dr.amtHitTotal || 0) + '</b> 个来自大额池' : '') +
-          '，结果追加到右侧抽样集。') :
-        (as.excess ? '分配合计与目标不一致，暂不能抽。' : '当前没有可抽的凭证。')) +
+          '，结果追加到右侧抽样集。') : '当前没有可抽的凭证。') +
       '</div></div>' +
       (avail.length && dr.warnings.length ? '<div class="diag-msg warn" style="margin-top:10px">' + dr.warnings.map(esc).join('<br>') + '</div>' : '') +
       '</div>';
@@ -1459,7 +1520,7 @@
           '<button class="btn sm danger" data-act="undo-batch" data-id="' + batch.id + '">撤销本次</button>' +
           '</div>';
         html += resultFieldsTable(l, batch.keys);
-        html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页一致 · 借方/贷方为整张凭证合计，其余字段取该凭证第一条分录（导出时按条件组各取命中行）</span></div>';
+        html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页一致 · 借方/贷方与其余字段均取代表行（导出时按条件组各取该组命中行中金额最大的一行）</span></div>';
         html += '</div>';
       }
     }
@@ -1481,108 +1542,59 @@
     html += '</div>';
 
     html += '</div>';
+    /* v1.0：重渲染前记下滚动位置与焦点，重建后原样恢复（否则每次操作都会跳回页面顶部） */
+    var sc0 = stage.querySelector('.sample-scroll');
+    var keepTop = sc0 ? sc0.scrollTop : 0;
+    var ae = document.activeElement, focusId = ae && ae.id, ss = null, se = null;
+    if (ae && 'selectionStart' in ae) { ss = ae.selectionStart; se = ae.selectionEnd; }
     stage.innerHTML = html;
+    var sc = stage.querySelector('.sample-scroll');
+    if (sc) sc.scrollTop = keepTop;
     mountAmtPlot(l);
+    if (focusId) {
+      var el = document.getElementById(focusId);
+      if (el) {
+        el.focus();
+        try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { }
+      }
+    }
   }
 
-  /* ---- 月份分配的存取与手改（v0.8）---- */
+  /* ---- 覆盖策略参数的存取（v1.0：月份分配只读，不再有手改 / 锁定 / 凑不出）---- */
   function loadSm(l) {
     var u = l.smUI || {};
     S.sm.amtOn = !!u.amtOn;
     S.sm.amtTopPct = u.amtTopPct || 25;
-    S.sm.amtQuota = u.amtQuota == null ? 50 : u.amtQuota;
-    S.sm.amtMode = u.amtMode || 'max';
-    var ma = l.monthAlloc || {};
-    S.sm.alloc = ma.manual && ma.alloc ? ma.alloc : null;
-    S.sm.lock = (ma.lock || []).slice();
+    S.sm.amtQuotaN = u.amtQuotaN == null ? 0 : Math.max(0, Math.floor(u.amtQuotaN));
+    S.sm.amtGroup = u.amtGroup || 'row';
+    if (l.monthAlloc) delete l.monthAlloc;      // v0.8 的手改分配不再使用
   }
 
   function persistSm(l) {
     l.smUI = {
       amtOn: S.sm.amtOn, amtTopPct: S.sm.amtTopPct,
-      amtQuota: S.sm.amtQuota, amtMode: S.sm.amtMode
+      amtQuotaN: S.sm.amtQuotaN, amtGroup: S.sm.amtGroup
     };
-    l.monthAlloc = { alloc: S.sm.alloc || {}, lock: (S.sm.lock || []).slice(), manual: !!S.sm.alloc };
     saveSoon();
   }
 
-  /** 第一次手改时把当前分配冻结成字面值 */
-  function freezeAlloc(as) {
-    if (S.sm.alloc) return;
-    S.sm.alloc = {};
-    Object.keys(as.alloc).forEach(function (m) { S.sm.alloc[m] = as.alloc[m]; });
+  /** 月份分配只读预览（v1.0）：文字 + 柱状条，数字不可编辑 */
+  function allocPreviewText(dr) {
+    if (!dr.byMonth.length) return '没有可分配的月份（未勾选月份或没有月份信息）。';
+    return dr.byMonth.map(function (b) {
+      return C.monthShort(b.month) + ' <b>' + b.alloc + '</b>/' + b.pop +
+        (S.sm.amtOn ? '（大额 ' + (b.amtHit || 0) + '）' : '');
+    }).join('　') + '　合计 <b>' + dr.total + '</b> 个';
   }
 
-  /** 「凭证个数」= 各月之和（写的数与抽的数永远一致） */
-  function syncN() {
-    if (!S.sm.alloc) return;
-    var t = 0;
-    (S.sm.months || []).forEach(function (m) { t += (S.sm.alloc[m] || 0); });
-    S.sm.n = t;
-  }
-
-  function setMonth(l, m, val) {
-    var as = allocState(l, currentDraw(l));
-    freezeAlloc(as);
-    var pop = as.pops[m] || 0;
-    S.sm.alloc[m] = Math.max(0, Math.min(pop, Math.floor(val || 0)));
-    if ((S.sm.lock || []).indexOf(m) < 0) S.sm.lock = (S.sm.lock || []).concat([m]);
-    syncN();
-    persistSm(l);
-  }
-
-  /** 改「凭证个数」：未锁定月份重分摊；凑不出就让 excess 标红 */
-  function setTarget(l, n) {
-    n = Math.max(0, Math.floor(n || 0));
-    if (S.sm.alloc && S.sm.coverage) {
-      var as = allocState(l, currentDraw(l));
-      var r = C.rebalance(S.sm.alloc, as.pops, S.sm.lock, n);
-      if (r.excess > 0) {
-        S.sm.n = n;                 // 保留目标原值，界面标红并禁用
-      } else {
-        S.sm.alloc = r.alloc;
-        S.sm.n = r.total;           // 容量不足时以实际能凑到的为准
-      }
-    } else {
-      S.sm.n = n;
-    }
-    persistSm(l);
-  }
-
-  function allocState(l, dr) {
-    var pops = {}, alloc = {}, total = 0;
-    dr.byMonth.forEach(function (b) {
-      pops[b.month] = b.pop;
-      alloc[b.month] = b.alloc;
-      total += b.alloc;
-    });
-    var lockedSum = 0;
-    (S.sm.lock || []).forEach(function (m) { lockedSum += (alloc[m] || 0); });
-    // 只有开着月份覆盖时，分配才参与判定；关掉时残留的手改值不该拦住抽凭
-    var excess = (S.sm.alloc && S.sm.coverage) ? Math.max(0, lockedSum - (S.sm.n || 0)) : 0;
-    return { dr: dr, pops: pops, alloc: alloc, total: total, lockedSum: lockedSum, excess: excess };
-  }
-
-  function allocTableHTML(as) {
-    if (!as.dr.byMonth.length) {
-      return '<div class="cond-empty" style="margin-top:6px">没有可分配的月份（未勾选月份或没有月份信息）。</div>';
-    }
-    var rows = as.dr.byMonth.map(function (b) {
-      var locked = (S.sm.lock || []).indexOf(b.month) >= 0;
-      // 柱子 = 该月抽走它可抽数的百分之几，比"相对最大月"更有信息量
-      var w = b.pop ? Math.round(b.alloc / b.pop * 100) : 0;
-      return '<div class="alloc-row' + (locked ? ' locked' : '') + '" title="' + b.month + '：可抽 ' + b.pop + ' 个">' +
-        '<span class="am">' + C.monthShort(b.month) + '</span>' +
-        '<button class="stp" data-act="alloc-dec" data-m="' + b.month + '"' + (b.alloc <= 0 ? ' disabled' : '') + '>−</button>' +
-        '<input class="avl" type="number" min="0" max="' + b.pop + '" step="1" value="' + b.alloc + '" data-act="alloc-set" data-m="' + b.month + '">' +
-        '<button class="stp" data-act="alloc-inc" data-m="' + b.month + '"' + (b.alloc >= b.pop ? ' disabled' : '') + '>+</button>' +
-        '<span class="apop">/' + b.pop + '</span>' +
-        (locked ? '<button class="lk on" data-act="alloc-unlock" data-m="' + b.month + '" title="已手动指定，点一下解锁">🔒</button>' : '<span class="lk"></span>') +
-        (S.sm.amtOn ? '<span class="asplit">大额 <b>' + (b.amtHit || 0) + '</b> / 其余 ' + (b.alloc - (b.amtHit || 0)) + '</span>' : '') +
-        '<span class="abar"><i style="width:' + w + '%"></i></span>' +
-        '</div>';
-    }).join('');
-    return '<div class="alloc-tbl">' + rows + '</div>';
+  function allocPreviewBars(dr) {
+    if (!dr.byMonth.length) return '';
+    var maxPop = dr.byMonth.reduce(function (a, b) { return Math.max(a, b.pop); }, 0) || 1;
+    return '<div class="alloc-bars">' + dr.byMonth.map(function (b) {
+      var h = Math.round(b.alloc / maxPop * 100);
+      var full = b.pop > 0 && b.alloc >= b.pop;
+      return '<div class="alloc-bar' + (full ? ' full' : '') + '" title="' + b.month + '：' + b.alloc + ' / ' + b.pop + '"><i style="height:' + h + '%"></i></div>';
+    }).join('') + '</div>';
   }
 
   /* ---- 金额分布（v0.8）---- */
@@ -1595,10 +1607,11 @@
   }
 
   function amtSeriesFor(l) {
-    var key = [S.activeId, S.sm.amtMode, (S.sm.months || []).join(','), S.sm.excludePool ? 1 : 0,
+    var gid = ensureAmtGroup(l);
+    var key = [S.activeId, gid, S.sm.scope, (S.sm.months || []).join(','), S.sm.excludePool ? 1 : 0,
       l.rows.length, (l.pool || []).length, S.sm.coverage ? 1 : 0, fsig(l)].join('|');
     if (S._amtCache && S._amtCache.key === key) return S._amtCache.val;
-    var val = C.amountSeries(candidates(l), amountFn(l, S.sm.amtMode));
+    var val = C.amountSeries(candidates(l), amountFn(l, gid));
     S._amtCache = { key: key, val: val };
     return val;
   }
@@ -1611,7 +1624,7 @@
     return { thr: ser.list[n - topN].a, cnt: topN, topN: topN };
   }
 
-  function amtBlockHTML(l, as) {
+  function amtBlockHTML(l, dr) {
     var ok = hasAmount(l);
     var on = S.sm.amtOn && ok;
     var h = '<div class="ov-h"><label class="switch"><input type="checkbox" id="amtOn"' +
@@ -1622,33 +1635,38 @@
       return h + '<div class="diag-msg warn" style="margin-top:8px">当前清单没有可用的借方/贷方列，金额覆盖不可用。</div>';
     }
     if (!on) {
-      return h + '<div class="note" style="margin-top:7px;color:#8b939e">打开后可自定义「大额池比例」「名额占比」，并看金额分布图选阈值。</div>';
+      return h + '<div class="note" style="margin-top:7px;color:#8b939e">打开后可选择「金额按哪一组」，自定义大额池比例与名额个数，并看金额分布图拖阈值。</div>';
     }
+    var gid = ensureAmtGroup(l);
+    var opts = amtGroupOptions(l);
     var ser = amtSeriesFor(l);
     var t = amtThreshold(ser, S.sm.amtTopPct);
     var vals = ser.list.map(function (x) { return x.a; });
     var med = C.pct(vals, 50);
     var dots = ser.list.length > 3000 ? '显示 3000 / ' + nf(ser.list.length) + ' 个点' : nf(ser.list.length) + ' 个点';
+    var total = dr.total || 0;
+    var cap = Math.max(0, Math.min(t.topN, total));
+    var quotaN = Math.max(0, Math.min(Math.floor(S.sm.amtQuotaN || 0), cap));
+    var pctTxt = total ? Math.round(quotaN / total * 100) + '%' : '—';
+
+    h += '<div class="amt-params"><span class="mlabel">金额按</span><select id="amtGroup">' +
+      opts.map(function (o) {
+        return '<option value="' + esc(o.id) + '"' + (o.id === gid ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+      }).join('') + '</select><span class="dots">' + dots + '</span></div>';
 
     h += '<div class="amt-params">' +
       '<label>大额池前</label><input type="number" id="amtTop" min="1" max="100" step="1" value="' + S.sm.amtTopPct + '">' +
-      '<span class="unit">%</span><span class="qv">' + [10, 25, 50, 75].map(function (p) {
-        return '<button class="btn sm' + (S.sm.amtTopPct === p ? ' on' : '') + '" data-act="amt-top" data-v="' + p + '">' + p + '</button>';
-      }).join('') + '</span>' +
-      '<label>名额占比</label><input type="number" id="amtQuota" min="0" max="100" step="1" value="' + S.sm.amtQuota + '">' +
-      '<span class="unit">%</span><span class="qv">' + [0, 25, 50, 75, 100].map(function (p) {
-        return '<button class="btn sm' + (S.sm.amtQuota === p ? ' on' : '') + '" data-act="amt-quota" data-v="' + p + '">' + p + '</button>';
-      }).join('') + '</span>' +
+      '<span class="unit">%</span>' +
+      '<label>其中</label><input type="number" id="amtQuotaN" min="0" max="' + cap + '" step="1" value="' + quotaN + '">' +
+      '<span class="unit">个来自大额池</span><span class="pctnote">占比 ' + pctTxt + '</span>' +
       '</div>';
 
-    h += '<div class="amt-params amt-mode-row"><span class="mlabel">金额口径</span><span class="seg">' +
-      [['debit', '借方'], ['credit', '贷方'], ['max', '取大']].map(function (o) {
-        return '<button class="' + (S.sm.amtMode === o[0] ? 'on' : '') + '" data-act="amt-mode" data-v="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</span>' +
-      '<span class="dots">' + dots + '</span></div>';
-
     h += '<div class="amt-plot-wrap"><canvas id="amtPlot" height="104"></canvas>' +
-      '<div class="amt-tip" id="amtTip"></div></div>';
+      '<div class="amt-tip" id="amtTip"></div>' +
+      '<div class="amt-track"><div class="tk-rail" id="amtRail">' +
+      '<i class="tk-fill" id="amtFill"></i>' +
+      '<button class="tk-handle" id="amtHandle" type="button" title="拖动改阈值；双击复位 25%" aria-label="大额池阈值"></button>' +
+      '</div></div></div>';
 
     h += '<div class="amt-ro">' +
       '<span>最小 <b>¥' + esc(fmtAmtShort(ser.min)) + '</b></span>' +
@@ -1659,14 +1677,14 @@
       '</div>';
 
     var split = S.sm.coverage
-      ? as.dr.byMonth.reduce(function (a, b) { return a + (b.amtHit || 0); }, 0)
-      : (as.dr.amtHitTotal || 0);
-    h += '<div class="amt-hint">本次预演：抽 <b>' + nf(as.total) + '</b> 个，其中 <b>' + nf(split) + '</b> 个来自大额池' +
-      '（名额的 ' + S.sm.amtQuota + '%）· 可拖动虚线改比例</div>';
+      ? dr.byMonth.reduce(function (a, b) { return a + (b.amtHit || 0); }, 0)
+      : (dr.amtHitTotal || 0);
+    h += '<div class="amt-hint">本次预演：抽 <b>' + nf(total) + '</b> 个，其中 <b>' + nf(split) + '</b> 个来自大额池' +
+      '（大额池共 ' + nf(t.topN) + ' 个）· 拖下方滑轨改阈值</div>';
     return h;
   }
 
-  /** 画点状图 + 交互（悬停读数、拖阈值、双击复位） */
+  /** 画点状图 + 阈值滑轨（v1.0：图上不再拖虚线，改拖图下方的手柄） */
   function mountAmtPlot(l) {
     var cv = document.getElementById('amtPlot');
     if (!cv || !S.sm.amtOn) return;
@@ -1674,6 +1692,10 @@
     var list = ser.list;
     if (!list.length) return;
     var tip = document.getElementById('amtTip');
+    var rail = document.getElementById('amtRail');
+    var handle = document.getElementById('amtHandle');
+    var fill = document.getElementById('amtFill');
+    var topIn = document.getElementById('amtTop');
     var W = Math.max(240, cv.clientWidth || 300), H = 104;
     var dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(W * dpr);
@@ -1684,7 +1706,6 @@
 
     var L = 8, R = 8, T = 10, B = 10;
     var min = ser.min, max = ser.max;
-    // 金额跨度大（最大 > 最小 20 倍）时用对数轴，否则点全挤在左边看不清分布
     var useLog = min > 0 && max / min > 20;
     var tmin = useLog ? Math.log10(min) : min;
     var tmax = useLog ? Math.log10(max) : max;
@@ -1696,16 +1717,14 @@
       var t = tmin + (x - L) / (W - L - R) * span;
       return useLog ? Math.pow(10, t) : t;
     }
-
     var step = Math.ceil(list.length / 3000);
-    var thrX = 0;
 
     function paint() {
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(28,36,48,.035)';
       ctx.fillRect(L, T, W - L - R, H - T - B);
       var t = amtThreshold(ser, S.sm.amtTopPct);
-      thrX = X(t.thr);
+      var thrX = X(t.thr);
       ctx.fillStyle = 'rgba(196,110,60,.07)';
       ctx.fillRect(thrX, T, Math.max(0, W - R - thrX), H - T - B);
       ctx.fillStyle = 'rgba(52,72,96,.72)';
@@ -1734,7 +1753,6 @@
       var rt = '¥' + fmtAmtShort(max);
       ctx.fillText(rt, W - R - ctx.measureText(rt).width, H - 1);
     }
-    paint();
 
     function lowerBound(v) {
       var lo = 0, hi = list.length;
@@ -1743,41 +1761,61 @@
     }
     function countGE(v) { return list.length - lowerBound(v); }
 
-    var dragging = false;
-    function localX(e) {
-      var r = cv.getBoundingClientRect();
-      return (e.clientX - r.left);
+    /** 手柄像素 → X%：invX → 金额 → lowerBound 反查名次。禁止用像素比例直接当百分比（v0.8 坑 #12） */
+    function pctFromX(x) {
+      var v0 = invX(x);
+      var idx = lowerBound(v0);
+      idx = Math.max(0, Math.min(list.length - 1, idx));
+      return Math.max(1, Math.min(100, Math.round((list.length - idx) / list.length * 100)));
     }
+
+    function syncHandle() {
+      var t = amtThreshold(ser, S.sm.amtTopPct);
+      var x = X(t.thr);
+      if (handle) { handle.style.left = x + 'px'; handle.setAttribute('data-label', '前 ' + S.sm.amtTopPct + '%'); }
+      if (fill) fill.style.left = x + 'px';
+      if (topIn && +topIn.value !== S.sm.amtTopPct) topIn.value = S.sm.amtTopPct;
+    }
+
+    paint();
+    syncHandle();
+
     cv.onmousemove = function (e) {
-      var x = localX(e);
-      if (dragging) {
-        var v0 = invX(x);
-        var idx = lowerBound(v0);
-        idx = Math.max(0, Math.min(list.length - 1, idx));
-        var p = Math.round((list.length - idx) / list.length * 100);
-        S.sm.amtTopPct = Math.max(1, Math.min(100, p));
-        var top = document.getElementById('amtTop');
-        if (top) top.value = S.sm.amtTopPct;
-        paint();
-        return;
-      }
-      var v = invX(x);
-      var c2 = countGE(v);
+      var x = e.clientX - cv.getBoundingClientRect().left;
       if (tip) {
         tip.style.display = 'block';
         tip.style.left = Math.min(W - 150, Math.max(0, x + 8)) + 'px';
-        tip.textContent = '¥' + fmtAmtShort(v) + ' · 及以上 ' + c2 + ' 个';
+        tip.textContent = '¥' + fmtAmtShort(invX(x)) + ' · 及以上 ' + countGE(invX(x)) + ' 个';
       }
     };
     cv.onmouseleave = function () { if (tip) tip.style.display = 'none'; };
-    cv.onmousedown = function (e) {
-      if (Math.abs(localX(e) - thrX) < 9) { dragging = true; e.preventDefault(); }
-    };
-    window.addEventListener('mouseup', function up() {
-      window.removeEventListener('mouseup', up);
-      if (dragging) { dragging = false; if (tip) tip.style.display = 'none'; render(); }
-    });
-    cv.ondblclick = function () { S.sm.amtTopPct = 25; render(); };
+
+    if (rail && handle) {
+      var dragging = false;
+      var localX = function (e) { return e.clientX - rail.getBoundingClientRect().left; };
+      var apply = function (x) { S.sm.amtTopPct = pctFromX(x); paint(); syncHandle(); };
+      handle.onmousedown = function (e) { dragging = true; e.preventDefault(); e.stopPropagation(); };
+      rail.onmousedown = function (e) { dragging = true; apply(localX(e)); e.preventDefault(); };
+      var mv = function (e) { if (dragging) apply(localX(e)); };
+      var up = function () {
+        if (!dragging) return;
+        dragging = false;
+        window.removeEventListener('mousemove', mv);
+        window.removeEventListener('mouseup', up);
+        persistSm(l); render();
+      };
+      window.addEventListener('mousemove', mv);
+      window.addEventListener('mouseup', up);
+      handle.ondblclick = function () { S.sm.amtTopPct = 25; persistSm(l); render(); };
+      handle.onkeydown = function (e) {
+        var st = e.shiftKey ? 10 : 1;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') S.sm.amtTopPct = Math.max(1, S.sm.amtTopPct - st);
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') S.sm.amtTopPct = Math.min(100, S.sm.amtTopPct + st);
+        else return;
+        e.preventDefault();
+        persistSm(l); render();
+      };
+    }
   }
 
   /** 本次抽凭结果表：列由「抽样明细字段」决定 */
@@ -2665,7 +2703,8 @@
       rebuildDerived(l);
       S.lists.push(l);
       S.activeId = l.id;
-      S.sm = { scope: 'filtered', n: 10, coverage: false, months: null, minPerMonth: 1, seed: '', excludePool: true };
+      S.sm = { scope: 'filtered', n: 10, coverage: false, months: null, minPerMonth: 1, seed: '', excludePool: true,
+      amtOn: false, amtTopPct: 25, amtQuotaN: 0, amtGroup: 'row' };
       saveSoon();
       render();
       toast('已导入「' + l.name + '」：' + nf(l.rows.length) + ' 行 / ' + nf(l._c.stats.voucherCount) + ' 个凭证', 'ok', 3200);
@@ -2812,7 +2851,7 @@
         if (cCol >= 0) { var b = Number(l.rows[ri][cCol]); if (isFinite(b)) cSum += b; }
       });
       items.push({
-        p: p, v: v, rep: v.rows[0], total: v.rows.length,
+        p: p, v: v, rep: repRowOf(l, v, 'row').row, total: v.rows.length,
         dSum: Math.round(dSum * 100) / 100, cSum: Math.round(cSum * 100) / 100,
         no: items.length + 1
       });
@@ -2820,13 +2859,12 @@
     return { items: items, dCol: dCol, cCol: cCol };
   }
 
-  /** 字段取值：借方/贷方 = 整张凭证合计，其余 = 该凭证（代表行 / 指定行）的字段 */
+  /** 字段取值（v1.0）：全部取代表行——借方/贷方也不再取凭证合计 */
   function fieldValue(l, it, fi, dCol, cCol, repRow) {
     if (fi === -1) return it.p.key;
     if (fi === -2) return it.no;
-    if (fi === dCol) return it.dSum;
-    if (fi === cCol) return it.cSum;
-    var v = l.rows[repRow == null ? it.rep : repRow][fi];
+    var ri = repRow == null ? it.rep : repRow;
+    var v = l.rows[ri][fi];
     return v === undefined || v === null ? '' : v;
   }
 
@@ -2867,6 +2905,8 @@
     var blank = function (n) { var a = []; for (var i = 0; i < n; i++) a.push(''); return a; };
 
     var head2 = ['样本编号', 'PwC编号', '月份', '凭证行数'];
+    if (dCol >= 0) head2.push('借方');
+    if (cCol >= 0) head2.push('贷方');
     if (dCol >= 0) head2.push('借方合计');
     if (cCol >= 0) head2.push('贷方合计');
     if (multi) head2.push('组内命中行');
@@ -2875,6 +2915,8 @@
     head2 = head2.concat(l.headers);
 
     var w2 = [10, 32, 10, 10];
+    if (dCol >= 0) w2.push(13);
+    if (cCol >= 0) w2.push(13);
     if (dCol >= 0) w2.push(15);
     if (cCol >= 0) w2.push(15);
     if (multi) w2.push(11);
@@ -2884,6 +2926,8 @@
 
     function detailRow(it, rep, hits) {
       var r = ['S-' + pad3(it.no), it.p.key, it.v.month || '', it.total];
+      if (dCol >= 0) r.push(l.rows[rep][dCol] == null ? '' : l.rows[rep][dCol]);
+      if (cCol >= 0) r.push(l.rows[rep][cCol] == null ? '' : l.rows[rep][cCol]);
       if (dCol >= 0) r.push(it.dSum);
       if (cCol >= 0) r.push(it.cSum);
       if (multi) r.push(hits);
@@ -2956,9 +3000,13 @@
     rows4.push(['筛选条件', fdesc || '（无）']);
     rows4.push(['样本凭证数', items.length]);
     rows4.push(['样本覆盖行数', items.reduce(function (a, it) { return a + it.total; }, 0)]);
-    rows4.push(['抽样明细口径', multi
-      ? '一行一个抽样凭证 × 一个条件组：代表行取该凭证在该组内命中的第一行，借方/贷方为整张凭证合计'
-      : '一行一个抽样凭证：日期/摘要等取该凭证第一条分录，借方/贷方为整张凭证合计']);
+    var legacyReps = (l.pool || []).some(function (p) {
+      return (p.reps || []).some(function (r) { return r.amt == null; });
+    });
+    rows4.push(['抽样明细口径', (multi
+      ? '一行一个抽样凭证 × 一个条件组：代表行取该凭证在该组命中行中金额最大的那一行；借方/贷方取代表行，合计列另列'
+      : '一行一个抽样凭证：代表行取该凭证在当前筛选命中行中金额最大的那一行；借方/贷方取代表行') +
+      (legacyReps ? '；本批为 v1.0 前抽取，代表行为组内第一行' : '')]);
     if (multi) {
       rows4.push(['分块说明', '按凭证筛选的 ' + blocks.length + ' 个条件组，每块一张表；块内凭证顺序与「样本清单」一致']);
       blocks.forEach(function (bk, bi) {
@@ -2967,20 +3015,28 @@
           var rp = repOf(it, bk.gid, bi);
           if (!rp.hits) zero++;
         });
-        rows4.push(['块 ' + (bi + 1), bk.title + (zero ? '（' + zero + ' 个凭证在该组无命中，已回退首行）' : '')]);
+        rows4.push(['块 ' + (bi + 1), bk.title + (zero ? '（' + zero + ' 个凭证在该组无命中，已回退凭证内最大行）' : '')]);
       });
     }
     var lastBatch = (l.batches || [])[l.batches.length - 1];
+    if (lastBatch && lastBatch.coverage) {
+      rows4.push(['覆盖月份', (lastBatch.months || []).map(function (m) { return C.monthShort(m); }).join(' / ')]);
+      rows4.push(['每月最少', lastBatch.minPer == null ? '（v1.0 前批次）' : lastBatch.minPer]);
+    }
     if (lastBatch && lastBatch.monthAlloc && Object.keys(lastBatch.monthAlloc).length) {
-      rows4.push(['月份分配', Object.keys(lastBatch.monthAlloc).sort().map(function (m) {
+      rows4.push(['月份分配（v0.8 批次）', Object.keys(lastBatch.monthAlloc).sort().map(function (m) {
         return C.monthShort(m) + ' ' + lastBatch.monthAlloc[m];
       }).join(' / ')]);
     }
     if (lastBatch && lastBatch.sm && lastBatch.sm.amtOn) {
       var ah = lastBatch.sm.amtHit || {};
       var ahTxt = Object.keys(ah).sort().map(function (m) { return C.monthShort(m) + ' ' + ah[m]; }).join(' / ');
-      rows4.push(['大金额覆盖', '开 · 大额池前 ' + lastBatch.sm.amtTopPct + '% · 名额占比 ' + lastBatch.sm.amtQuota +
-        '% · 金额口径 ' + amtModeLabel(lastBatch.sm.amtMode) + (ahTxt ? ' · 大额命中 ' + ahTxt : '')]);
+      var qn = lastBatch.sm.amtQuotaN;
+      var qTxt = qn == null
+        ? '名额占比 ' + lastBatch.sm.amtQuota + '%（v0.8 口径）'
+        : '大额池名额 ' + qn + ' 个' + (lastBatch.n ? '（占比 ' + Math.round(qn / lastBatch.n * 100) + '%）' : '');
+      rows4.push(['大金额覆盖', '开 · 金额按 ' + (lastBatch.sm.amtGroupLabel || '当前筛选命中的行') +
+        ' · 大额池前 ' + lastBatch.sm.amtTopPct + '% · ' + qTxt + (ahTxt ? ' · 大额命中 ' + ahTxt : '')]);
     } else {
       rows4.push(['大金额覆盖', '关']);
     }
@@ -2991,7 +3047,7 @@
     (l.batches || []).forEach(function (b) {
       rows4.push([timeLabel(b.at), b.keys.length + ' 个凭证 / ' + nf(b.rows) + ' 行 · 种子 ' + b.seed +
         (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 月' : '') +
-        (b.sm && b.sm.amtOn ? ' · 大额覆盖 ' + b.sm.amtTopPct + '%/' + b.sm.amtQuota + '%' : '')]);
+        (b.sm && b.sm.amtOn ? ' · 大额覆盖 ' + b.sm.amtTopPct + '%/' + (b.sm.amtQuotaN == null ? b.sm.amtQuota + '%' : b.sm.amtQuotaN + ' 个') : '')]);
     });
 
     /* 5 月份分布 */
@@ -3515,41 +3571,11 @@
         render(); break;
 
       case 'quick-n':
-        setTarget(l, +t.getAttribute('data-n'));
+        S.sm.n = Math.max(0, +t.getAttribute('data-n') || 0);
         render(); break;
-
-      case 'alloc-inc':
-      case 'alloc-dec': {
-        var pm = t.getAttribute('data-m');
-        var a0 = allocState(l, currentDraw(l));
-        setMonth(l, pm, (a0.alloc[pm] || 0) + (act === 'alloc-inc' ? 1 : -1));
-        render(); break;
-      }
-
-      case 'alloc-unlock': {
-        var um = t.getAttribute('data-m');
-        S.sm.lock = (S.sm.lock || []).filter(function (x) { return x !== um; });
-        persistSm(l); render(); break;
-      }
-
-      case 'alloc-recalc':
-        S.sm.alloc = null; S.sm.lock = [];
-        persistSm(l); render(); break;
 
       case 'toggle-amt':
         S.sm.amtOn = !!t.checked;
-        persistSm(l); render(); break;
-
-      case 'amt-top':
-        S.sm.amtTopPct = Math.max(1, Math.min(100, +t.getAttribute('data-v') || 25));
-        persistSm(l); render(); break;
-
-      case 'amt-quota':
-        S.sm.amtQuota = Math.max(0, Math.min(100, +t.getAttribute('data-v') || 0));
-        persistSm(l); render(); break;
-
-      case 'amt-mode':
-        S.sm.amtMode = t.getAttribute('data-v') || 'max';
         persistSm(l); render(); break;
 
       case 'cover-month': {
@@ -3558,13 +3584,11 @@
         var pi = arr.indexOf(mm);
         if (pi >= 0) arr.splice(pi, 1); else arr.push(mm);
         S.sm.months = arr;
-        if (S.sm.alloc) syncN();
         render(); break;
       }
 
       case 'cover-month-all':
         S.sm.months = population(l).stats.months.slice();
-        if (S.sm.alloc) syncN();
         render(); break;
 
       case 'seed-fill':
@@ -3581,17 +3605,14 @@
           minPerMonth: S.sm.minPerMonth,
           seed: seed,
           excludeKeys: S.sm.excludePool ? poolSet(l) : new Set(),
-          alloc: (S.sm.coverage && S.sm.alloc) ? S.sm.alloc : null,
-          sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quota: S.sm.amtQuota } : null,
-          amountFn: amountFn(l, S.sm.amtMode)
+          sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quotaN: S.sm.amtQuotaN } : null,
+          amountFn: amountFn(l, ensureAmtGroup(l))
         });
         if (!res.picked.length) return toast('没有可抽的凭证', 'warn');
         var keys2 = res.picked.map(function (v) { return v.key; });
         var rowsN = res.picked.reduce(function (a, v) { return a + v.rows.length; }, 0);
         var repsMap = {};
         res.picked.forEach(function (v) { repsMap[v.key] = buildReps(l, v); });
-        var allocMap = {};
-        res.byMonth.forEach(function (b) { allocMap[b.month] = b.alloc; });
         var amtMap = {};
         res.byMonth.forEach(function (b) { if (b.amtHit) amtMap[b.month] = b.amtHit; });
         var batch = {
@@ -3605,10 +3626,12 @@
           months: S.sm.coverage ? (S.sm.months || []).slice() : [],
           scope: S.sm.scope,
           n: keys2.length,
-          monthAlloc: allocMap,
+          minPer: S.sm.minPerMonth,
           sm: {
             amtOn: !!S.sm.amtOn, amtTopPct: S.sm.amtTopPct,
-            amtQuota: S.sm.amtQuota, amtMode: S.sm.amtMode, amtHit: amtMap
+            amtQuotaN: S.sm.amtQuotaN, amtGroup: ensureAmtGroup(l),
+            amtGroupLabel: (amtGroupOptions(l).filter(function (o) { return o.id === ensureAmtGroup(l); })[0] || {}).label,
+            amtHit: amtMap
           },
           groups: (exportGroups(l) || []).map(function (g) {
             return { gid: g.id, title: groupSentence(l, actConds(g.conds), g.logic) };
@@ -3752,14 +3775,10 @@
     var l = active();
     if (!l) return;
     if (t.id === 'pageSize') { lstate(l).pageSize = +t.value; lstate(l).page = 1; render(); return; }
-    if (t.id === 'smN') { setTarget(l, Math.max(0, +t.value || 0)); render(); return; }
+    if (t.id === 'smN') { S.sm.n = Math.max(0, +t.value || 0); render(); return; }
     if (t.id === 'amtTop') { S.sm.amtTopPct = Math.max(1, Math.min(100, +t.value || 25)); persistSm(l); render(); return; }
-    if (t.id === 'amtQuota') { S.sm.amtQuota = Math.max(0, Math.min(100, +t.value || 0)); persistSm(l); render(); return; }
-    if (t.getAttribute && t.getAttribute('data-act') === 'alloc-set') {
-      setMonth(l, t.getAttribute('data-m'), +t.value || 0);
-      render();
-      return;
-    }
+    if (t.id === 'amtQuotaN') { S.sm.amtQuotaN = Math.max(0, Math.floor(+t.value || 0)); persistSm(l); render(); return; }
+    if (t.id === 'amtGroup') { S.sm.amtGroup = t.value || 'row'; persistSm(l); render(); return; }
     if (t.id === 'condCol') {
       S.ui.draftCond.col = +t.value;
       var type = S.ui.draftCond.col === -1 ? 'text' : l.types[S.ui.draftCond.col];
