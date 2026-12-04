@@ -16,3 +16,6 @@ desktop.ini
 
 # 大样例：按需生成，不入库（体积大，且能由 gen.mjs 复现）
 tests/fixtures/*.xlsx
+
+# 交接包（由 docs/ 下文档现场打包，可随时重生成）
+docs/*.zip
