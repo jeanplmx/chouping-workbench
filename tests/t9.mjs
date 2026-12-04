@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');   // file:/// 需要正斜杠
 const FIX = path.join(import.meta.dirname, 'fixtures');
@@ -97,10 +98,7 @@ await step('刷新后合并结果还在', async () => {
   return ev(`(()=>{const l=window.__WB.S.lists[0];return {rows:l.rows.length, sources:(l.sources||[]).map(s=>s.name), rowSrcLen:(l.rowSrc||[]).length};})()`);
 });
 console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); proc.kill(); await sleep(400);
-try { fs.rmSync(PROF, { recursive: true, force: true }); } catch (e) {
-  const cp = await import('child_process'); try { cp.execSync(`cmd /c rmdir /s /q "${PROF.replace(/\//g, '\\')}"`); } catch (e2) { }
-}
+ws.close(); await cleanupEdgeProfile(proc, PROF);
 process.exit(0);await step('合并 part2.csv', () => ev(`(async()=>{
  const l=window.__WB.S.lists[0];
  const csv=new TextDecoder().decode(Uint8Array.from(atob("${b64(p2)}"),c=>c.charCodeAt(0)));
@@ -136,8 +134,5 @@ await step('刷新后合并结果还在', async () => {
   return ev(`(()=>{const l=window.__WB.S.lists[0];return {rows:l.rows.length, sources:(l.sources||[]).map(s=>s.name), rowSrcLen:(l.rowSrc||[]).length};})()`);
 });
 console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); proc.kill(); await sleep(400);
-try { fs.rmSync(PROF, { recursive: true, force: true }); } catch (e) {
-  const cp = await import('child_process'); try { cp.execSync(`cmd /c rmdir /s /q "${PROF.replace(/\//g, '\\')}"`); } catch (e2) { }
-}
+ws.close(); await cleanupEdgeProfile(proc, PROF);
 process.exit(0);

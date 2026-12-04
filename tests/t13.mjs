@@ -6,6 +6,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');
@@ -414,5 +415,5 @@ await sleep(200);
 console.log('\n' + (errs.length ? '⚠ 运行期报错：\n' + errs.slice(0, 8).join('\n') : '✔ 无运行期报错'));
 console.log(`\n通过 ${pass} · 失败 ${fail}`);
 try { ws.close(); } catch (e) { }
-proc.kill();
+await cleanupEdgeProfile(proc, PROF);
 process.exit(fail ? 1 : 0);

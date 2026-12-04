@@ -6,6 +6,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');
@@ -264,5 +265,5 @@ ok('参数页不再出「月份分配」，写覆盖月份 / 每月最少 / 金�
 if (errs.length) { console.log('\n✘ 运行期报错：\n' + errs.join('\n')); fail++; }
 else console.log('\n✔ 无运行期报错');
 console.log('\n通过 ' + pass + ' · 失败 ' + fail);
-try { proc.kill(); } catch (e) { }
+await cleanupEdgeProfile(proc, PROF);
 process.exit(fail ? 1 : 0);

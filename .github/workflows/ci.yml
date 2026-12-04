@@ -21,6 +21,7 @@ jobs:
           node --check src/core.js
           node --check src/ui.js
           node --check src/build.mjs
+          for f in tests/*.mjs tests/lib/*.mjs; do node --check "$f"; done
 
       - name: 构建单文件产物
         run: node src/build.mjs

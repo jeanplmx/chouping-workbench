@@ -5,6 +5,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');
@@ -111,4 +112,4 @@ await ev(`(()=>{
 await shot('v07-05-列设置.png');
 
 try { ws.close(); } catch (e) { }
-proc.kill();
+await cleanupEdgeProfile(proc, PROF);

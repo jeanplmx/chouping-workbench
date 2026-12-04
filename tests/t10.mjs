@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');   // file:/// 需要正斜杠
 const FIX = path.join(import.meta.dirname, 'fixtures');
@@ -101,8 +102,5 @@ await step('v0.6 无体积门槛（65MB 直接解析，不弹确认）', () => e
 await ev(`(()=>{const b=document.querySelector('.modal [data-close]'); if(b) b.click();})()`);
 
 console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); proc.kill(); await sleep(400);
-try { fs.rmSync(PROF, { recursive: true, force: true }); } catch (e) {
-  const cp = await import('child_process'); try { cp.execSync(`cmd /c rmdir /s /q "${PROF.replace(/\//g, '\\')}"`); } catch (e2) { }
-}
+ws.close(); await cleanupEdgeProfile(proc, PROF);
 process.exit(0);

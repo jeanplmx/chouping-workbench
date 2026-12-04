@@ -6,6 +6,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');
@@ -297,5 +298,5 @@ ok('改名后立即重排，英文 / 数字排在前', ren && ren.order[0] === '
 if (errs.length) { console.log('\n✘ 运行期报错：\n' + errs.join('\n')); fail++; }
 else console.log('\n✔ 无运行期报错');
 console.log('\n通过 ' + pass + ' · 失败 ' + fail);
-try { proc.kill(); } catch (e) { }
+await cleanupEdgeProfile(proc, PROF);
 process.exit(fail ? 1 : 0);

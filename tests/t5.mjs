@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');   // file:/// 需要正斜杠
 const FIX = path.join(import.meta.dirname, 'fixtures');
@@ -107,7 +108,5 @@ await step('常用组合复位', () => ev(`(async()=>{
 
 await step('导出不抛错', () => ev(`(()=>{try{window.__WB.exportSamples();return 'ok'}catch(e){return 'ERR '+e.message}})()`));
 console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); proc.kill();
-await sleep(300);
-try { fs.rmSync(PROF, { recursive: true, force: true }); console.log('临时配置已清理'); } catch (e) { console.log('临时配置清理失败', e.message); }
+ws.close(); await cleanupEdgeProfile(proc, PROF);
 process.exit(0);

@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { cleanupEdgeProfile } from './lib/edgeprof.mjs';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/');   // file:/// 需要正斜杠
 const FIX = path.join(import.meta.dirname, 'fixtures');
@@ -65,8 +66,5 @@ await sleep(400);
 await shot('shot-panel-v4.png', '#panelFilter');
 await shot('shot-data-v4.png', '#stageData');
 console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); proc.kill(); await sleep(400);
-try { fs.rmSync(PROF, { recursive: true, force: true }); } catch (e) {
-  import('child_process').then(cp => cp.execSync(`cmd /c rmdir /s /q "${PROF.replace(/\//g, '\\')}"`));
-}
+ws.close(); await cleanupEdgeProfile(proc, PROF);
 process.exit(0);
