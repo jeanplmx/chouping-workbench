@@ -5249,7 +5249,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     } else if (conds4.length) {
       rows4.push(['条件1：', groupSentence(l, conds4, l.filters.logic)]);
     }
-    rows4.push(['符合条件的凭证总量：', fv4.stats.voucherCount]);
+    /* v1.1：总量口径跟着**这一批的抽样范围**走 —— 范围是「全部数据」时写全部数据的总量，
+       否则写当前筛选命中的凭证数（需求文档 §0.0.2 / 验收 69）。 */
+    var lb4 = (l.batches || []).slice(-1)[0];
+    if (lb4 && lb4.scope === 'all') rows4.push(['全部数据的凭证总量：', c.stats.voucherCount]);
+    else rows4.push(['符合条件的凭证总量：', fv4.stats.voucherCount]);
     rows4.push(['', '']);
     rows4.push(['文件信息', '']);
     rows4.push(['清单名称', l.name]);
@@ -5959,6 +5963,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         var lcv = active();
         if (!lcv) break;
         if (!S.sm.coverDims) S.sm.coverDims = [];
+        /* 位掩码上限 30 个覆盖项（core.coverFirst 用 1 << k，第 31 个就会算错） */
+        if (S.sm.coverDims.length >= 30) { toast('覆盖项最多 30 个', 'warn'); break; }
         S.sm.coverDims.push({ id: uid(), col: 0, text: '', min: 1 });
         persistSm(lcv);
         renderStageSample();

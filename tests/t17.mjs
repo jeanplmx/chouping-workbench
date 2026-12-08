@@ -168,6 +168,20 @@ const coverWarn = await step('覆盖没达到时给提示', () => ev(`(async()=>
 ok('覆盖项不够 / 取值不存在时给提示（不开月份覆盖也要提示）',
   coverWarn && /还差/.test(coverWarn.msg || '') && /没有符合条件的凭证/.test(coverWarn.msg || ''), coverWarn);
 
+/* ---------- 5c 覆盖项上限（位掩码 30 项） ---------- */
+const coverCap = await step('覆盖项加到 30 个后，第 31 个被拦下', () => ev(`(async()=>{
+  const S=window.__WB.S;
+  S.sm.coverDims=[];
+  for(var i=0;i<30;i++) S.sm.coverDims.push({id:'x'+i,col:6,text:'t'+i,min:1});
+  const btn=document.querySelector('[data-act=add-cover]');
+  if(!btn) return {noBtn:true};
+  btn.click();
+  await new Promise(r=>setTimeout(r,200));
+  const toast=(document.querySelector('#toasts')||{innerText:''}).innerText;
+  return {n:(S.sm.coverDims||[]).length, toast:toast};
+})()`, true));
+ok('覆盖项第 31 个被拦下（位掩码上限 30）', coverCap && coverCap.n === 30 && /最多 30 个/.test(coverCap.toast || ''), coverCap);
+
 /* ---------- 6 参数页新格式 ---------- */
 const prm = await step('抽样参数页新格式', () => ev(`(()=>{
   const l0=window.__WB.S.lists[0];
@@ -192,6 +206,22 @@ ok('「文件信息」「筛选设置」两段都在', prm && prm.hasFile && prm
 ok('凭证总量以凭证为单位（等于筛选命中的凭证数）', prm && typeof prm.total === 'number' && prm.total === prm.fv, { total: prm && prm.total, fv: prm && prm.fv });
 ok('参数页写明这一批的类别覆盖项', prm && /广告费/.test(prm.cover || ''), prm && prm.cover);
 
+/* ---------- 6b 抽样范围=全部数据 → 总量口径跟着变 ---------- */
+const allScope = await step('范围=全部数据 → 参数页写全部数据的总量', () => ev(`(async()=>{
+  const l=window.__WB.S.lists[0];
+  const lb=(l.batches||[]).slice(-1)[0];
+  if(!lb) return {noBatch:true};
+  const old=lb.scope; lb.scope='all';
+  const sh=window.__WB.buildSampleSheets(l);
+  const rows=sh.filter(function(s){return s.name==='抽样参数';})[0].rows;
+  const pick=function(k){for(var i=0;i<rows.length;i++) if(rows[i][0]===k) return rows[i][1]; return undefined;};
+  const allN=l._c.stats.voucherCount;
+  lb.scope=old;
+  return {all:pick('全部数据的凭证总量：'), cond:pick('符合条件的凭证总量：'), allN:allN};
+})()`, true));
+ok('范围=全部数据时写「全部数据的凭证总量」，值 = 全部数据的凭证数',
+  allScope && allScope.all === allScope.allN && allScope.cond === undefined, allScope);
+
 /* ---------- 7 抽样集右栏取消 + 弹窗 ---------- */
 const poolUi = await step('右栏抽样集面板已取消，抽样集改到抽凭页弹窗', () => ev(`(()=>{
   const noPanel=!document.querySelector('#panelPool');
@@ -214,6 +244,34 @@ const exp = await step('抽凭批次卡片里有导出按钮', () => ev(`(()=>{
   return {hasCard:!!bc, hasBtn:!!b, label:b?b.innerText.trim():''};
 })()`));
 ok('抽凭批次区上方有「导出样本 xlsx」按钮', exp && exp.hasBtn && /导出/.test(exp.label || ''), exp);
+
+/* ---------- 9 「删除本次结果」 ---------- */
+const delRes = await step('「删除本次结果」移除该批、手选的保留', () => ev(`(async()=>{
+  const l=window.__WB.S.lists[0];
+  const lb=(l.batches||[]).slice(-1)[0];
+  if(!lb) return {noBatch:true};
+  const bid=lb.id, keys=lb.keys.slice();
+  const v0=l._c.voucherList.filter(function(v){return keys.indexOf(v.key)<0;})[0];
+  const mk=v0?v0.key:null;
+  if(mk) l.pool.push({key:mk,source:'manual',batchId:null,at:Date.now(),reps:[]});
+  const poolBefore=l.pool.length;
+  const btn=document.querySelector('[data-act=undo-batch][data-id="'+bid+'"]');
+  if(!btn) return {noBtn:true, poolBefore:poolBefore};
+  btn.click();
+  const okb=document.querySelector('#c2ok');
+  if(!okb) return {noConfirm:true, poolBefore:poolBefore};
+  okb.click();
+  const l2=window.__WB.S.lists[0];
+  const left=l2.pool.map(function(p){return p.key;});
+  return {poolBefore:poolBefore, poolAfter:l2.pool.length,
+    batchGone:!(l2.batches||[]).some(function(x){return x.id===bid;}),
+    batchLeft:l2.pool.filter(function(p){return p.batchId===bid;}).length,
+    manualKept: mk ? left.indexOf(mk)>=0 : null};
+})()`, true));
+ok('「删除本次结果」撤销该批、批次记录一起删',
+  delRes && delRes.batchGone && delRes.batchLeft === 0 && delRes.poolAfter < delRes.poolBefore, delRes);
+ok('手动加样的凭证不跟着删',
+  delRes && delRes.manualKept === true, delRes);
 
 if (errs.length) { console.log('\n⚠ 运行期报错：\n' + errs.join('\n')); fail++; }
 else console.log('\n✔ 无运行期报错');
