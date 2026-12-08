@@ -78,7 +78,8 @@
     sm: {
       scope: 'filtered', n: 10, coverage: false, months: null,
       minPerMonth: 1, seed: '', excludePool: true,
-      amtOn: false, amtTopPct: 25, amtQuotaN: 0, amtGroup: 'row'   // v1.0 大金额覆盖：名额填个数；金额按哪一组
+      amtOn: false, amtTopPct: 25, amtQuotaN: 0, amtGroup: 'row',   // v1.0 大金额覆盖：名额填个数；金额按哪一组
+      coverDims: []   // v1.1 类别覆盖：[{id, col, text, min}]
     },
     lastRun: {},
     popover: null
@@ -684,16 +685,19 @@
       '</select>' +
       '</div>';
 
+    /* v1.1：横向位置也要接住——此前只接纵向，改一条筛选条件后表格就弹回最左边 */
     var sc0 = $('#tableWrap');
     var keepTop = sc0 ? sc0.scrollTop : 0;
+    var keepLeft = sc0 ? sc0.scrollLeft : 0;
     stage.innerHTML = html;
     var sc = $('#tableWrap');
     if (sc) {
       sc.scrollTop = keepTop;
-      if (keepTop > 0 && sc.scrollTop !== keepTop) {
+      sc.scrollLeft = keepLeft;
+      if ((keepTop > 0 && sc.scrollTop !== keepTop) || (keepLeft > 0 && sc.scrollLeft !== keepLeft)) {
         requestAnimationFrame(function () {
           var s2 = $('#tableWrap');
-          if (s2) s2.scrollTop = keepTop;
+          if (s2) { s2.scrollTop = keepTop; s2.scrollLeft = keepLeft; }
         });
       }
     }
@@ -936,7 +940,7 @@
     if (!glib.groups) glib.groups = [];
     if (!glib.cats) glib.cats = [];
 
-    var html = '<div class="panel-head">筛选与筛选组<button class="icon-btn" data-act="reset-filter" title="清空全部筛选">⟲</button></div>';
+    var html = '<div class="panel-head">筛选与筛选组<button class="btn sm ghost" data-act="reset-filter" title="清空全部筛选条件（行条件、凭证级条件组、月份）">清除全部筛选</button></div>';
     html += '<div class="panel-body flexcol">';
 
     /* ---- 条件卡：维度 + 条件 + 添加 + 保存条，一体 ---- */
@@ -1048,7 +1052,21 @@
     html += '</div></div>';
 
     html += '</div>';
+    /* v1.1：右栏只有一个滚动容器（.panel-body.flexcol），整块重画后要把它接回来——
+       否则点任何按钮右栏都跳回最上面（条件卡很长，组库在下面） */
+    var pb = panel.querySelector('.panel-body.flexcol');
+    var pTop = pb ? pb.scrollTop : 0;
     panel.innerHTML = html;
+    var pb2 = panel.querySelector('.panel-body.flexcol');
+    if (pb2) {
+      pb2.scrollTop = pTop;
+      if (pTop > 0 && pb2.scrollTop !== pTop) {
+        requestAnimationFrame(function () {
+          var p3 = panel.querySelector('.panel-body.flexcol');
+          if (p3) p3.scrollTop = pTop;
+        });
+      }
+    }
   }
 
   function condPlainPlain(l, c) {
@@ -1337,7 +1355,8 @@
       seed: seed,
       excludeKeys: ex,
       sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quotaN: S.sm.amtQuotaN } : null,
-      amountFn: amountFn(l, ensureAmtGroup(l))
+      amountFn: amountFn(l, ensureAmtGroup(l)),
+      units: coverUnitsFor(l)
     });
   }
 
@@ -1382,6 +1401,15 @@
     var willDraw = dr.picked.length;
 
     var html = '<div class="sample-scroll">';
+
+    /* v1.1：右栏「抽样集」面板取消 → 抽样集的管理入口挪到抽凭页顶部 */
+    var poolN = (l.pool || []).length;
+    html += '<div class="card" style="padding:10px 14px"><div class="field" style="margin:0;align-items:center">' +
+      '<span class="chip acc">已抽中 <b>' + nf(poolN) + '</b> 个凭证</span>' +
+      '<span class="chip">' + nf(poolRows(l)) + ' 行</span>' +
+      '<div class="spacer" style="flex:1"></div>' +
+      '<button class="btn sm" data-act="pool-open"' + (poolN ? '' : ' disabled') + '>查看 / 删除</button>' +
+      '</div></div>';
 
     // 1 范围
     html += '<div class="card"><div class="card-title"><span class="step">1</span>抽样范围<span class="right">抽凭以 PwC 编号为单位，一个凭证的全部行一起进入样本</span></div>';
@@ -1432,7 +1460,10 @@
     }
     html += '</div>';
 
-    /* 3.2 大金额覆盖 */
+    /* 3.2 类别覆盖（v1.1） */
+    html += coverDimsHTML(l);
+
+    /* 3.3 大金额覆盖 */
     html += '<div class="ov-sec ov-amt">' + amtBlockHTML(l, dr) + '</div>';
     html += '</div>';
 
@@ -1517,7 +1548,7 @@
           (batch.coverage ? '<span class="chip">覆盖 <b>' + (batch.months || []).length + '</b> 个月</span>' : '') +
           '<div class="spacer" style="flex:1"></div>' +
           '<button class="btn sm" data-act="view-batch" data-id="' + batch.id + '">查看明细</button>' +
-          '<button class="btn sm danger" data-act="undo-batch" data-id="' + batch.id + '">撤销本次</button>' +
+          '<button class="btn sm danger" data-act="undo-batch" data-id="' + batch.id + '">删除本次结果</button>' +
           '</div>';
         html += resultFieldsTable(l, batch.keys);
         html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页一致 · 借方/贷方与其余字段均取代表行（导出时按条件组各取该组命中行中金额最大的一行）</span></div>';
@@ -1527,7 +1558,9 @@
 
     // 批次历史
     var bs = (l.batches || []).slice().reverse();
-    html += '<div class="card"><div class="card-title">抽凭批次<span class="right">' + bs.length + ' 次</span></div>';
+    html += '<div class="card"><div class="card-title">抽凭批次<span class="right">' +
+      ((l.pool || []).length ? '<button class="btn sm" data-act="export" title="导出样本 xlsx（与顶栏同一个按钮）">导出样本 xlsx</button> · ' : '') +
+      bs.length + ' 次</span></div>';
     if (!bs.length) html += '<div class="cond-empty">还没有抽凭记录。</div>';
     else {
       html += '<div class="batch-list">' + bs.slice(0, 12).map(function (b) {
@@ -1560,6 +1593,55 @@
     }
   }
 
+  /* ---- 类别覆盖（v1.1）：自己指定要覆盖的取值，每个至少抽到 N 个 ---- */
+
+  /** 覆盖项的界面 */
+  function coverDimsHTML(l) {
+    var dims = S.sm.coverDims || [];
+    var cols = l.headers.map(function (x, i) { return { i: i, n: x }; });
+    var h = '<div class="ov-sec ov-cover"><div class="ov-h"><span class="ov-t">类别覆盖</span>' +
+      '<span class="note">在月份之外，再保证「某一列包含某段文本」都抽到</span></div>';
+    if (!dims.length) {
+      h += '<div class="note" style="margin-top:6px">还没有覆盖项。例：<b>科目名称 包含「业务招待费」至少 1 个</b> —— ' +
+        '管理费用下面各类别都能抽到，又不用把几百个三级科目全列出来。</div>';
+    } else {
+      h += '<div class="cover-list">' + dims.map(function (d, di) {
+        return '<div class="cover-row">' +
+          '<select class="cover-col" id="coverCol' + di + '" data-ci="' + di + '" title="选哪一列">' +
+          cols.map(function (c) { return '<option value="' + c.i + '"' + (d.col === c.i ? ' selected' : '') + '>' + esc(c.n) + '</option>'; }).join('') +
+          '</select>' +
+          '<input class="cover-text" id="coverText' + di + '" data-ci="' + di + '" placeholder="包含…" value="' + esc(d.text || '') + '">' +
+          '<input class="cover-min" id="coverMin' + di + '" type="number" min="1" step="1" value="' + (d.min || 1) + '" data-ci="' + di + '" title="这个取值至少抽到几个">' +
+          '<span class="unit">个</span>' +
+          '<button class="fbtn fdel" data-act="del-cover" data-i="' + di + '" title="删除这个覆盖项">×</button>' +
+          '</div>';
+      }).join('') + '</div>';
+    }
+    h += '<button class="add-toggle" data-act="add-cover">＋ 添加覆盖项</button>';
+    h += '</div>';
+    return h;
+  }
+
+  /** 覆盖项 → 抽样算法用的覆盖单元（hit 由本清单的行值算） */
+  function coverUnitsFor(l) {
+    var dims = (S.sm.coverDims || []).filter(function (d) { return d.text && String(d.text).trim(); });
+    return dims.map(function (d) {
+      var col = d.col, text = String(d.text);
+      return {
+        min: Math.max(1, Math.floor(+d.min || 1)),
+        label: (l.headers[col] || ('列 ' + (col + 1))) + ' 包含「' + text + '」',
+        hit: function (v) {
+          var rows = v.rows || [];
+          for (var i = 0; i < rows.length; i++) {
+            var val = l.rows[rows[i]] ? l.rows[rows[i]][col] : null;
+            if (val != null && String(val).indexOf(text) >= 0) return true;
+          }
+          return false;
+        }
+      };
+    });
+  }
+
   /* ---- 覆盖策略参数的存取（v1.0：月份分配只读，不再有手改 / 锁定 / 凑不出）---- */
   function loadSm(l) {
     var u = l.smUI || {};
@@ -1567,13 +1649,17 @@
     S.sm.amtTopPct = u.amtTopPct || 25;
     S.sm.amtQuotaN = u.amtQuotaN == null ? 0 : Math.max(0, Math.floor(u.amtQuotaN));
     S.sm.amtGroup = u.amtGroup || 'row';
+    S.sm.coverDims = (u.coverDims || []).map(function (d) {
+      return { id: d.id || uid(), col: +d.col || 0, text: String(d.text || ''), min: Math.max(1, Math.floor(+d.min || 1)) };
+    });
     if (l.monthAlloc) delete l.monthAlloc;      // v0.8 的手改分配不再使用
   }
 
   function persistSm(l) {
     l.smUI = {
       amtOn: S.sm.amtOn, amtTopPct: S.sm.amtTopPct,
-      amtQuotaN: S.sm.amtQuotaN, amtGroup: S.sm.amtGroup
+      amtQuotaN: S.sm.amtQuotaN, amtGroup: S.sm.amtGroup,
+      coverDims: S.sm.coverDims || []
     };
     saveSoon();
   }
@@ -1865,10 +1951,9 @@
     return info;
   }
 
-  function renderPanelPool() {
-    var l = active();
-    var panel = $('#panelPool');
-    if (!l) { panel.innerHTML = '<div class="panel-head">抽样集</div><div class="panel-body"><div class="empty-hint">选择清单后显示。</div></div>'; return; }
+  /* v1.1：右栏「抽样集」面板取消，内容改成抽凭页里的弹窗（抽样集Body） */
+  function poolModalBody(l) {
+    if (!l) return '<div class="empty-hint">选择清单后显示。</div>';
     var c = ensureDerived(l);
     var pool = l.pool || [];
     var q = (S.ui.poolQuery || '').toLowerCase();
@@ -1888,8 +1973,7 @@
     var maxM = Math.max.apply(null, [1].concat(monthKeys.map(function (m) { return byMonth[m].length; })));
     var pv = previewInfo(l);
 
-    var html = '<div class="panel-head">抽样集<span style="font-weight:400;color:#7d8794;font-size:11px">' + nf(pool.length) + ' 个凭证</span></div>';
-    html += '<div class="panel-body">';
+    var html = '';
     html += '<div class="pool-stats"><div class="pool-stat"><div class="n">' + nf(pool.length) + '</div><div class="l">凭证数</div></div>' +
       '<div class="pool-stat"><div class="n">' + nf(poolRows(l)) + '</div><div class="l">明细行数</div></div></div>';
     html += '<div class="pool-search"><input id="poolQ" placeholder="搜索 PwC编号…" value="' + esc(S.ui.poolQuery) + '"></div>';
@@ -1931,9 +2015,26 @@
       });
     }
     html += '</div>';
-    html += '<div class="panel-foot"><button class="btn" data-act="export" ' + (pool.length ? '' : 'disabled') + '>导出样本 xlsx</button>' +
-      '<button class="btn danger" data-act="clear-pool" ' + (pool.length ? '' : 'disabled') + '>清空</button></div>';
-    panel.innerHTML = html;
+    return html;
+  }
+
+  /* ---- 抽样集弹窗（v1.1：右栏面板取消后改在这里管理）---- */
+  function openPoolModal(l) {
+    return modal({
+      title: '抽样集（' + nf((l.pool || []).length) + ' 个凭证）',
+      width: 760,
+      body: '<div id="poolModalBody">' + poolModalBody(l) + '</div>',
+      footer: '<div class="note">删除只影响抽样集，历史批次记录保留。</div>' +
+        '<div class="spacer"></div>' +
+        '<button class="btn danger" data-act="clear-pool">清空抽样集</button>' +
+        '<button class="btn primary" data-close>关闭</button>'
+    });
+  }
+
+  function refreshPoolModal(l) {
+    var b = $('#poolModalBody');
+    if (!b) return;
+    b.innerHTML = poolModalBody(l);
   }
 
   /* ============================================================
@@ -1948,7 +2049,6 @@
     renderStageData();
     renderPanelFilter();
     renderStageSample();
-    renderPanelPool();
     closePopover();
   }
   var renderSoon = debounce(render, 16);
@@ -2986,9 +3086,21 @@
       return Math.min(40, Math.max(10, String(fieldName(l, fi)).length * 2.6));
     });
 
-    /* 4 抽样参数 */
+    /* 4 抽样参数（v1.1 重排：顶部是底稿要抄的几行，下面「文件信息」「筛选设置」两段） */
     var fdesc = filterDesc(l);
+    var fv4 = filteredVouchers(l);
+    var grps4 = exportGroups(l) || [];
+    var grpTitles4 = grps4.map(function (g) { return groupSentence(l, actConds(g.conds), g.logic); });
+    var conds4 = actConds(l.filters.conds || []);
     var rows4 = [['项目', '值']];
+    if (grpTitles4.length) {
+      grpTitles4.forEach(function (t4, gi) { rows4.push(['条件' + (gi + 1) + '：', t4]); });
+    } else if (conds4.length) {
+      rows4.push(['条件1：', groupSentence(l, conds4, l.filters.logic)]);
+    }
+    rows4.push(['符合条件的凭证总量：', fv4.stats.voucherCount]);
+    rows4.push(['', '']);
+    rows4.push(['文件信息', '']);
     rows4.push(['清单名称', l.name]);
     rows4.push(['来源文件', l.fileName + ' / ' + l.sheetName]);
     if (multiSrc) rows4.push(['数据来源', l.sources.map(function (s) { return s.name + '（' + nf(s.rows) + ' 行）'; }).join(' + ')]);
@@ -2997,7 +3109,17 @@
     rows4.push(['凭证数', c.stats.voucherCount]);
     rows4.push(['PwC编号规则', keyDesc(l)]);
     rows4.push(['月份来源', l.monthCol >= 0 ? l.headers[l.monthCol] : '未设置']);
-    rows4.push(['筛选条件', fdesc || '（无）']);
+    rows4.push(['', '']);
+    rows4.push(['筛选设置', '']);
+    rows4.push(['筛选维度', filterMode(l) === 'voucher' ? '按凭证筛选' : '按行筛选']);
+    rows4.push(['条件组之间', l.filters.logic === 'OR' ? '任一满足（OR）' : '全部满足（AND）']);
+    if (grpTitles4.length) {
+      grpTitles4.forEach(function (t4, gi) { rows4.push(['组 ' + (gi + 1), t4]); });
+    } else if (conds4.length) {
+      rows4.push(['行条件', groupSentence(l, conds4, l.filters.logic)]);
+    } else {
+      rows4.push(['筛选条件', fdesc || '（无）']);
+    }
     rows4.push(['样本凭证数', items.length]);
     rows4.push(['样本覆盖行数', items.reduce(function (a, it) { return a + it.total; }, 0)]);
     var legacyReps = (l.pool || []).some(function (p) {
@@ -3027,6 +3149,14 @@
       rows4.push(['月份分配（v0.8 批次）', Object.keys(lastBatch.monthAlloc).sort().map(function (m) {
         return C.monthShort(m) + ' ' + lastBatch.monthAlloc[m];
       }).join(' / ')]);
+    }
+    /* v1.1：类别覆盖也要写进参数页（底稿要能自证这一批覆盖了哪几类） */
+    if (lastBatch && lastBatch.sm && lastBatch.sm.covers && lastBatch.sm.covers.length) {
+      rows4.push(['类别覆盖', lastBatch.sm.covers.map(function (c) {
+        return c.label + ' 至少 ' + c.min + ' 个';
+      }).join('；')]);
+    } else {
+      rows4.push(['类别覆盖', '关']);
     }
     if (lastBatch && lastBatch.sm && lastBatch.sm.amtOn) {
       var ah = lastBatch.sm.amtHit || {};
@@ -3606,7 +3736,8 @@
           seed: seed,
           excludeKeys: S.sm.excludePool ? poolSet(l) : new Set(),
           sm: S.sm.amtOn ? { on: true, topPct: S.sm.amtTopPct, quotaN: S.sm.amtQuotaN } : null,
-          amountFn: amountFn(l, ensureAmtGroup(l))
+          amountFn: amountFn(l, ensureAmtGroup(l)),
+          units: coverUnitsFor(l)
         });
         if (!res.picked.length) return toast('没有可抽的凭证', 'warn');
         var keys2 = res.picked.map(function (v) { return v.key; });
@@ -3631,7 +3762,9 @@
             amtOn: !!S.sm.amtOn, amtTopPct: S.sm.amtTopPct,
             amtQuotaN: S.sm.amtQuotaN, amtGroup: ensureAmtGroup(l),
             amtGroupLabel: (amtGroupOptions(l).filter(function (o) { return o.id === ensureAmtGroup(l); })[0] || {}).label,
-            amtHit: amtMap
+            amtHit: amtMap,
+            /* v1.1：类别覆盖项记进批次 —— 导出的参数页要能自证这一批覆盖了哪几类 */
+            covers: coverUnitsFor(l).map(function (u) { return { label: u.label, min: u.min }; })
           },
           groups: (exportGroups(l) || []).map(function (g) {
             return { gid: g.id, title: groupSentence(l, actConds(g.conds), g.logic) };
@@ -3670,23 +3803,48 @@
       case 'view-voucher':
         viewVoucher(t.getAttribute('data-k')); break;
 
+      /* --- 类别覆盖（v1.1）--- */
+      case 'add-cover': {
+        var lcv = active();
+        if (!lcv) break;
+        if (!S.sm.coverDims) S.sm.coverDims = [];
+        S.sm.coverDims.push({ id: uid(), col: 0, text: '', min: 1 });
+        persistSm(lcv);
+        renderStageSample();
+        break;
+      }
+
+      case 'del-cover': {
+        var ldv = active();
+        var dvi = +t.getAttribute('data-i');
+        if (ldv && S.sm.coverDims && S.sm.coverDims[dvi]) { S.sm.coverDims.splice(dvi, 1); persistSm(ldv); renderStageSample(); }
+        break;
+      }
+
       /* --- 抽样集 --- */
+      case 'pool-open': {
+        var pl = active();
+        if (pl) openPoolModal(pl);
+        break;
+      }
+
       case 'pool-toggle': {
         var k = t.getAttribute('data-k');
         S.ui.poolOpen[k] = !S.ui.poolOpen[k];
-        render(); break;
+        render(); refreshPoolModal(l); break;
       }
 
       case 'pool-del': {
         var k2 = t.getAttribute('data-k');
         removeVoucher(l, k2);
-        saveSoon(); render();
+        saveSoon(); render(); refreshPoolModal(l);
         break;
       }
 
       case 'clear-pool':
         confirm2('清空抽样集', '将移除全部 ' + l.pool.length + ' 个凭证，抽凭批次记录保留。', function () {
           l.pool = []; invalidatePool(l); saveSoon(); render();
+          var ov = $('.overlay'); if (ov) ov.remove();
         }, true);
         break;
 
@@ -3750,6 +3908,11 @@
     if (t.id === 'groupName') { S.ui.groupName = t.value; return; }
     if (t.id === 'glibQ') { S.ui.glibQuery = t.value; debounceGlib(); return; }
     if (t.id === 'smN') { S.sm.n = Math.max(0, +t.value || 0); return; }
+    if (t.classList && t.classList.contains('cover-text')) {
+      var cti = +t.getAttribute('data-ci');
+      if (S.sm.coverDims && S.sm.coverDims[cti]) { S.sm.coverDims[cti].text = t.value; persistSm(l); }
+      return;
+    }
     if (t.id === 'smMin') { S.sm.minPerMonth = Math.max(0, +t.value || 0); debounceSample(); return; }
     if (t.id === 'smSeed') { S.sm.seed = t.value; return; }
     if (t.id === 'condV1') { S.ui.draftCond.v1 = t.value; return; }
@@ -3761,7 +3924,7 @@
     withFocus(function () { renderStageData(); renderPanelFilter(); renderTop(); });
   }, 260);
   var debouncePool = debounce(function () {
-    withFocus(function () { renderPanelPool(); });
+    withFocus(function () { refreshPoolModal(active()); });
   }, 200);
   var debounceSample = debounce(function () {
     withFocus(function () { renderStageSample(); });
@@ -3779,6 +3942,17 @@
     if (t.id === 'amtTop') { S.sm.amtTopPct = Math.max(1, Math.min(100, +t.value || 25)); persistSm(l); render(); return; }
     if (t.id === 'amtQuotaN') { S.sm.amtQuotaN = Math.max(0, Math.floor(+t.value || 0)); persistSm(l); render(); return; }
     if (t.id === 'amtGroup') { S.sm.amtGroup = t.value || 'row'; persistSm(l); render(); return; }
+    /* v1.1 类别覆盖：换列 / 改最少个数 */
+    if (t.classList && t.classList.contains('cover-col')) {
+      var cci = +t.getAttribute('data-ci');
+      if (S.sm.coverDims && S.sm.coverDims[cci]) { S.sm.coverDims[cci].col = +t.value; persistSm(l); renderStageSample(); }
+      return;
+    }
+    if (t.classList && t.classList.contains('cover-min')) {
+      var cmi = +t.getAttribute('data-ci');
+      if (S.sm.coverDims && S.sm.coverDims[cmi]) { S.sm.coverDims[cmi].min = Math.max(1, Math.floor(+t.value || 1)); persistSm(l); renderStageSample(); }
+      return;
+    }
     if (t.id === 'condCol') {
       S.ui.draftCond.col = +t.value;
       var type = S.ui.draftCond.col === -1 ? 'text' : l.types[S.ui.draftCond.col];

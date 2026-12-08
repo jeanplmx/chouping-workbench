@@ -390,16 +390,40 @@ var WBCore = (function () {
     var picked = [], byMonth = [];
     var minPer = Math.max(0, Math.floor(opt.minPerMonth || 0));
 
+    /* v1.1：覆盖项（类别覆盖）优先，月份配额口径不变 */
+    var coverUnits = opt.units || [];
+    var coverNeed = coverUnits.map(function (u) { return Math.max(0, Math.floor(u.min || 0)); });
+
+    /* v1.1：覆盖缺口检查。**不分月与分月都要算** —— 只在分月分支算的话，
+     * 用户一关掉「月份覆盖」，覆盖没达成就静默了（需求文档验收 67）。 */
+    var coverImpossible = [];
+    function coverCheck() {
+      coverImpossible = [];
+      coverUnits.forEach(function (u, ui2) {
+        if (coverNeed[ui2] <= 0) return;
+        var any = false;
+        for (var pi = 0; pi < pool.length; pi++) { if (u.hit(pool[pi])) { any = true; break; } }
+        if (!any) {
+          coverImpossible.push(ui2);
+          warnings.push('覆盖项「' + u.label + '」在抽样范围内没有符合条件的凭证');
+        } else {
+          warnings.push('覆盖项「' + u.label + '」还差 ' + coverNeed[ui2] + ' 个凭证（把「凭证个数」调大一些）');
+        }
+      });
+    }
+
     /* 不分月：整体当一个桶 */
     if (!useMonths) {
       var amtHit0 = 0;
+      var cf0 = coverFirst(pool, coverUnits, n, String(opt.seed) + '#all', coverNeed);
+      var left0 = Math.max(0, n - cf0.picked.length);
       if (amtOn) {
-        var r0 = stratPick(pool, n, opt.sm, amountFn, String(opt.seed));
-        picked = r0.picked;
+        var r0 = stratPick(cf0.rest, left0, opt.sm, amountFn, String(opt.seed));
+        picked = cf0.picked.concat(r0.picked);
         amtHit0 = r0.amtHit;
         if (r0.short) warnings.push('大额凭证不足，已按池内全取');
       } else {
-        picked = seededShuffle(pool, String(opt.seed)).slice(0, n);
+        picked = cf0.picked.concat(seededShuffle(cf0.rest, String(opt.seed)).slice(0, left0));
       }
       var cnt = Object.create(null);
       pool.forEach(function (v) { var m = v.month || '未知'; cnt[m] = (cnt[m] || 0) + 1; });
@@ -408,9 +432,11 @@ var WBCore = (function () {
       Object.keys(cnt).sort().forEach(function (m) {
         byMonth.push({ month: m, pop: cnt[m], alloc: cnt2[m] || 0, amtHit: 0 });
       });
+      coverCheck();
       return {
         picked: picked, byMonth: byMonth, warnings: warnings, seed: opt.seed,
-        shortage: shortage, total: picked.length, amtOn: amtOn, amtHitTotal: amtHit0
+        shortage: shortage, total: picked.length, amtOn: amtOn, amtHitTotal: amtHit0,
+        coverMiss: coverNeed, coverImpossible: coverImpossible
       };
     }
 
@@ -461,13 +487,16 @@ var WBCore = (function () {
       var take = Math.min(alloc[m], buckets[m].length);
       var amtHit = 0;
       var got;
+      /* v1.1：桶内先抽能覆盖「类别覆盖项」的凭证，剩余名额仍按原来的月份配额 + 大额池补足 */
+      var cfm = coverFirst(buckets[m], coverUnits, take, String(opt.seed) + '#' + m, coverNeed);
+      var leftM = Math.max(0, take - cfm.picked.length);
       if (amtOn) {
-        var r = stratPick(buckets[m], take, opt.sm, amountFn, String(opt.seed) + '#' + m, nbMap[m]);
-        got = r.picked;
+        var r = stratPick(cfm.rest, leftM, opt.sm, amountFn, String(opt.seed) + '#' + m, nbMap[m]);
+        got = cfm.picked.concat(r.picked);
         amtHit = r.amtHit;
         if (r.short) warnings.push(monthShort(m) + '大额凭证不足，已按池内全取');
       } else {
-        got = seededShuffle(buckets[m], String(opt.seed) + '#' + m).slice(0, take);
+        got = cfm.picked.concat(seededShuffle(cfm.rest, String(opt.seed) + '#' + m).slice(0, leftM));
       }
       picked = picked.concat(got);
       byMonth.push({ month: m, pop: buckets[m].length, alloc: got.length, amtHit: amtHit });
@@ -478,12 +507,84 @@ var WBCore = (function () {
       warnings.push(shortMonths.map(function (b) { return monthShort(b.month); }).join('、') + ' 可用凭证不足，未达到每月下限');
     }
 
+    coverCheck();
+
     var total = byMonth.reduce(function (a, b) { return a + b.alloc; }, 0);
     return {
       picked: picked, byMonth: byMonth, warnings: warnings, seed: opt.seed,
       shortage: shortage, total: total, amtOn: amtOn,
-      amtHitTotal: byMonth.reduce(function (a, b) { return a + b.amtHit; }, 0)
+      amtHitTotal: byMonth.reduce(function (a, b) { return a + b.amtHit; }, 0),
+      coverMiss: coverNeed, coverImpossible: coverImpossible
     };
+  }
+
+  /** 32 位整数里 1 的个数（覆盖阶段打分用） */
+  function popcount(x) {
+    x = x - ((x >> 1) & 0x55555555);
+    x = (x & 0x33333333) + ((x >> 2) & 0x33333333);
+    x = (x + (x >> 4)) & 0x0f0f0f0f;
+    return (x * 0x01010101) >> 24;
+  }
+
+  /**
+   * 覆盖阶段（v1.1 新增）：优先抽中能覆盖「覆盖项」的凭证
+   *
+   * 覆盖项 = {min: 至少几个, hit: v => bool, label}，由上层给。
+   *   - 月份覆盖**不走这里**：仍按 v1.0 的 algoAlloc（每月最少 + 最大余数）算，口径不变。
+   *   - 类别覆盖走这里：如「科目名称包含『业务招待费』至少 1 个」。
+   *
+   * 做法：先给桶里每个凭证算一遍它能命中哪些覆盖项（位掩码），然后每轮挑
+   * 「命中缺口最多」的凭证，直到名额用完或所有覆盖项都够数；同分时按种子打乱的
+   * 顺序取，保持随机性。剩下的凭证交回给原来的月份名额 / 大额池逻辑。
+   *
+   * @param bucket 本桶候选凭证
+   * @param units  覆盖项数组（≤30 个，位掩码限制）
+   * @param take   本桶最多能抽几个
+   * @param seed   种子
+   * @param needIn 跨桶共享的「还差几个」数组（传入则接着扣，不重置）
+   * @returns {picked, rest, miss}
+   */
+  function coverFirst(bucket, units, take, seed, needIn) {
+    var nu = (units || []).length;
+    var picked = [], rest = bucket.slice();
+    var need = needIn;
+    if (!need) {
+      need = [];
+      for (var q0 = 0; q0 < nu; q0++) need.push(Math.max(0, Math.floor(units[q0].min || 0)));
+    }
+    if (!nu || take <= 0) return { picked: picked, rest: rest, miss: need };
+
+    var masks = new Int32Array(bucket.length);
+    for (var i = 0; i < bucket.length; i++) {
+      var m = 0;
+      for (var k = 0; k < nu; k++) if (units[k].hit(bucket[i])) m |= (1 << k);
+      masks[i] = m;
+    }
+    var needMask = 0;
+    for (var k0 = 0; k0 < nu; k0++) if (need[k0] > 0) needMask |= (1 << k0);
+
+    var order = seededShuffle(bucket.map(function (_, j) { return j; }), String(seed) + '#cover');
+    var taken = new Set();
+    var guard = 0;
+    while (picked.length < take && needMask && guard++ < 200000) {
+      var best = -1, bestScore = 0;
+      for (var q = 0; q < order.length; q++) {
+        var j = order[q];
+        if (taken.has(j)) continue;
+        var sc = popcount(masks[j] & needMask);
+        if (sc > bestScore) { bestScore = sc; best = j; }
+      }
+      if (best < 0 || bestScore === 0) break;
+      taken.add(best);
+      picked.push(bucket[best]);
+      var hit = masks[best] & needMask;
+      for (var k1 = 0; k1 < nu; k1++) if (hit & (1 << k1)) need[k1]--;
+      needMask = 0;
+      for (var k2 = 0; k2 < nu; k2++) if (need[k2] > 0) needMask |= (1 << k2);
+    }
+    var rest2 = [];
+    for (var i2 = 0; i2 < bucket.length; i2++) if (!taken.has(i2)) rest2.push(bucket[i2]);
+    return { picked: picked, rest: rest2, miss: need };
   }
 
   /**
