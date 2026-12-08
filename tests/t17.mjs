@@ -138,7 +138,7 @@ ok('清除后条件 / 条件组 / 月份都空，命中回到全量', cleared &&
 const cover = await step('类别覆盖：广告费 / 招待费 各至少 1 个', () => ev(`(async()=>{
   const S=window.__WB.S;
   S.sm.n=4; S.sm.coverage=false;
-  S.sm.coverDims=[{id:'c1',col:6,text:'广告费',min:1},{id:'c2',col:6,text:'招待费',min:1}];
+  S.sm.coverDims=[{id:'c1',col:6,values:[{id:'v1',text:'广告费',min:1}]},{id:'c2',col:6,values:[{id:'v2',text:'招待费',min:1}]}];
   document.querySelector('.tabs button[data-tab=sample]').click();
   await new Promise(r=>setTimeout(r,300));
   document.querySelector('[data-act=run-sample]').click();
@@ -159,7 +159,7 @@ ok('覆盖项「广告费」「招待费」都被抽到', cover && cover.hit广�
 const coverWarn = await step('覆盖没达到时给提示', () => ev(`(async()=>{
   const S=window.__WB.S;
   S.sm.n=1; S.sm.coverage=false; S.sm.excludePool=false;
-  S.sm.coverDims=[{id:'c1',col:6,text:'广告费',min:3},{id:'c2',col:6,text:'压根没有这个科目XYZ',min:1}];
+  S.sm.coverDims=[{id:'c1',col:6,values:[{id:'v1',text:'广告费',min:3}]},{id:'c2',col:6,values:[{id:'v2',text:'压根没有这个科目XYZ',min:1}]}];
   document.querySelector('.tabs button[data-tab=sample]').click();
   await new Promise(r=>setTimeout(r,400));
   const msg=[].map.call(document.querySelectorAll('#stageSample .diag-msg.warn'),function(e){return e.innerText;}).join(' | ');
@@ -188,11 +188,11 @@ const quota = await step('各月名额与算法一致（覆盖项只影响桶里
 })()`, true));
 ok('月份覆盖与类别覆盖同时开时，各月名额不变（月份口径没动）', quota && quota.diff.length === 0, quota);
 
-/* ---------- 5c 覆盖项上限（位掩码 30 项） ---------- */
-const coverCap = await step('覆盖项加到 30 个后，第 31 个被拦下', () => ev(`(async()=>{
+/* ---------- 5c 覆盖上限（v1.2：规则 30 条 / 取值 30 个） ---------- */
+const coverCap = await step('覆盖规则加到 30 条后，第 31 条被拦下', () => ev(`(async()=>{
   const S=window.__WB.S;
   S.sm.coverDims=[];
-  for(var i=0;i<30;i++) S.sm.coverDims.push({id:'x'+i,col:6,text:'t'+i,min:1});
+  for(var i=0;i<30;i++) S.sm.coverDims.push({id:'x'+i,col:6,values:[{id:'v'+i,text:'t'+i,min:1}]});
   const btn=document.querySelector('[data-act=add-cover]');
   if(!btn) return {noBtn:true};
   btn.click();
@@ -200,7 +200,7 @@ const coverCap = await step('覆盖项加到 30 个后，第 31 个被拦下', (
   const toast=(document.querySelector('#toasts')||{innerText:''}).innerText;
   return {n:(S.sm.coverDims||[]).length, toast:toast};
 })()`, true));
-ok('覆盖项第 31 个被拦下（位掩码上限 30）', coverCap && coverCap.n === 30 && /最多 30 个/.test(coverCap.toast || ''), coverCap);
+ok('覆盖规则第 31 条被拦下（上限 30 条）', coverCap && coverCap.n === 30 && /最多 30 条/.test(coverCap.toast || ''), coverCap);
 
 /* ---------- 6 参数页新格式 ---------- */
 const prm = await step('抽样参数页新格式', () => ev(`(()=>{
@@ -242,19 +242,19 @@ const allScope = await step('范围=全部数据 → 参数页写全部数据的
 ok('范围=全部数据时写「全部数据的凭证总量」，值 = 全部数据的凭证数',
   allScope && allScope.all === allScope.allN && allScope.cond === undefined, allScope);
 
-/* ---------- 7 抽样集右栏取消 + 弹窗 ---------- */
-const poolUi = await step('右栏抽样集面板已取消，抽样集改到抽凭页弹窗', () => ev(`(()=>{
+/* ---------- 7 抽样集清单常驻在抽凭页（v1.2：弹窗取消） ---------- */
+const poolUi = await step('右栏抽样集面板与弹窗都取消，清单常驻在抽凭页', () => ev(`(()=>{
   const noPanel=!document.querySelector('#panelPool');
   const openBtn=document.querySelector('[data-act=pool-open]');
-  if(openBtn) openBtn.click();
+  const cards=[].slice.call(document.querySelectorAll('#stageSample .card'));
+  const card=cards.filter(function(c){ const t=c.querySelector('.card-title'); return t && t.innerText.indexOf('抽样集清单')>=0; })[0];
   const ov=document.querySelector('.overlay');
-  const title=ov?(ov.querySelector('.modal-head h3')||{innerText:''}).innerText:'';
-  const hasBody=!!(ov&&ov.querySelector('#poolModalBody'));
+  const items=document.querySelectorAll('#stageSample .pool-item').length;
   if(ov) ov.remove();
-  return {noPanel, hasBtn:!!openBtn, title, hasBody};
+  return {noPanel, hasBtn:!!openBtn, hasCard:!!card, items:items};
 })()`));
-ok('右栏没有 #panelPool，抽凭页有「查看 / 删除」入口', poolUi && poolUi.noPanel && poolUi.hasBtn, poolUi);
-ok('点开是「抽样集」弹窗', poolUi && /抽样集/.test(poolUi.title || '') && poolUi.hasBody, poolUi && poolUi.title);
+ok('右栏没有 #panelPool，抽凭页有「抽样集清单」卡', poolUi && poolUi.noPanel && poolUi.hasCard, poolUi);
+ok('抽样集弹窗入口取消（没有「查看 / 删除」按钮）', poolUi && !poolUi.hasBtn, poolUi);
 
 /* ---------- 8 抽凭批次上方有导出按钮 ---------- */
 const exp = await step('抽凭批次卡片里有导出按钮', () => ev(`(()=>{
