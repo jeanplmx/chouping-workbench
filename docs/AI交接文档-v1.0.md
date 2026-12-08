@@ -592,7 +592,7 @@ OOXML 子元素顺序有 schema 约束。放前面 → Excel 打开提示"文件
 
 **规矩**：临时配置目录一律走 `tests/lib/edgeprof.mjs` 的 `cleanupEdgeProfile(proc, profDir)`——**杀进程树 → 等进程真退出 → 带 `maxRetries` 重试地删**。新写脚本不要自己拼 `kill + sleep + rmSync`（CDP 样板仍各自复制，只有清理共用 helper，见 `tests/README.md` 的约定）。回归用例见 `tests/t16.mjs`。
 
-**顺带发现（尚未修）**：`t9.mjs` 的 `process.exit(0)` 出现在**文件中段**，它后面的「合并 part2.csv / 表头不一致被拦下 / 抽样 + 导出结构」三段是死代码，从来没跑过。修它要单独一次提交。
+**顺带发现（已修，2026-12）**：`t9.mjs` 的 `process.exit(0)` 出现在**文件中段**，它后面的「合并 part2.csv / 表头不一致被拦下 / 抽样 + 导出结构」三段是死代码，从来没跑过；`step()` 还把失败吃掉，脚本退出码恒为 0。已删掉重复副本、让 `step()` 计入失败数并按 `fail` 决定退出码；`t16.mjs` 加了两条静态回归（"退出后还留着代码" / "按 fail 决定退出码"）。
 
 ---
 

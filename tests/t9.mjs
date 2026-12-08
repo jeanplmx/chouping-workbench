@@ -1,3 +1,8 @@
+/* t9 · 多份文件合并（⊕）+ 表头校验 + 抽样导出结构 + 刷新后合并结果仍在
+ *
+ * 修（2026-12）：删掉 process.exit(0) 之后的重复副本（那段以来没跑过），
+ *        并让 step() 的失败真正影响退出码（以前恒为 0）。
+ */
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -32,7 +37,11 @@ const send = (m, p = {}) => { const i = ++id; ws.send(JSON.stringify({ id: i, me
 const ev = async (x, a = false) => { const r = await send('Runtime.evaluate', { expression: x, awaitPromise: a, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
 await send('Runtime.enable'); await send('Page.enable');
 for (let i = 0; i < 60; i++) { if (await ev('typeof window.__WB') === 'object') break; await sleep(200); }
-const step = async (n, f) => { try { const v = await f(); console.log('✔', n, '→', JSON.stringify(v)); } catch (e) { console.log('✘', n, '→', e.message); } };
+let pass = 0, fail = 0;
+const step = async (n, f) => {
+  try { const v = await f(); pass++; console.log('✔', n, '→', JSON.stringify(v)); }
+  catch (e) { fail++; console.log('✘', n, '→', e.message); }
+};
 
 const H = '期间,凭证类型,凭证号,记账日期,摘要,科目编码,科目名称,借方,贷方,审核人';
 const p1 = [
@@ -99,40 +108,6 @@ await step('刷新后合并结果还在', async () => {
 });
 console.log('错误:', errs.length ? errs.join('\n') : '无');
 ws.close(); await cleanupEdgeProfile(proc, PROF);
-process.exit(0);await step('合并 part2.csv', () => ev(`(async()=>{
- const l=window.__WB.S.lists[0];
- const csv=new TextDecoder().decode(Uint8Array.from(atob("${b64(p2)}"),c=>c.charCodeAt(0)));
- const raw=csv.split(/\\r?\\n/).map(x=>x.split(','));
- const d=window.__WB.tableFromRaw(raw);
- const diff=window.__WB.headerDiff(l.headers,d.headers);
- window.__WB.doMerge(l,{name:'part2.csv'},d);
- await new Promise(r=>setTimeout(r,400));
- return {diff:diff.ok, rows:l.rows.length, vouchers:l._c.stats.voucherCount, sources:l.sources.map(s=>s.name+':'+s.rows), rowSrc:[...new Set(l.rowSrc)]};})()`, true));
-
-await step('表头不一致被拦下', () => ev(`(()=>{const l=window.__WB.S.lists[0];
- const csv=new TextDecoder().decode(Uint8Array.from(atob("${b64(bad)}"),c=>c.charCodeAt(0)));
- const raw=csv.split(/\\r?\\n/).map(x=>x.split(','));
- const d=window.__WB.tableFromRaw(raw);
- return window.__WB.headerDiff(l.headers,d.headers);})()`));
-
-await step('抽样 + 导出结构', () => ev(`(async()=>{
- const l=window.__WB.S.lists[0];
- document.querySelector('.tabs button[data-tab=sample]').click(); await new Promise(r=>setTimeout(r,250));
- const n=document.querySelector('#smN'); n.value='3'; n.dispatchEvent(new Event('input',{bubbles:true}));
- document.querySelector('[data-act=run-sample]').click(); await new Promise(r=>setTimeout(r,350));
- const sh=window.__WB.buildSampleSheets(l);
- return {pool:l.pool.length,
-   sheetNames:sh.map(s=>s.name),
-   明细表头:sh[1].rows[0],
-   明细首行来源:sh[1].rows[1][sh[1].rows[0].indexOf('来源文件')],
-   参数含数据来源:sh[3].rows.filter(r=>r[0]==='数据来源').map(r=>r[1])};})()`, true));
-
-await step('刷新后合并结果还在', async () => {
-  await sleep(1200); await send('Page.reload', {}); await sleep(900);
-  for (let i = 0; i < 40; i++) { if (await ev('typeof window.__WB') === 'object') break; await sleep(200); }
-  await sleep(400);
-  return ev(`(()=>{const l=window.__WB.S.lists[0];return {rows:l.rows.length, sources:(l.sources||[]).map(s=>s.name), rowSrcLen:(l.rowSrc||[]).length};})()`);
-});
-console.log('错误:', errs.length ? errs.join('\n') : '无');
-ws.close(); await cleanupEdgeProfile(proc, PROF);
-process.exit(0);
+if (errs.length) fail++;
+console.log('\n通过 ' + pass + ' · 失败 ' + fail);
+process.exit(fail ? 1 : 0);

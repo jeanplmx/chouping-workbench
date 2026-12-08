@@ -1,4 +1,4 @@
-/* t16 · v1.0.1 回归：端到端脚本跑完不留浏览器临时配置目录
+/* t16 · 端到端脚本卫生回归：跑完不留浏览器临时配置目录 + 没有「退出后还留着代码」的死代码
  *
  * 用法：node tests/t16.mjs
  * 依赖：dist/抽凭工作台.html 已构建（本用例会跑 t14 / t15，所以需要 Edge）
@@ -79,6 +79,47 @@ ok('连跑两次 t15 仍不累积目录', code15b === 0 && after15b.length === 0
 
 /* 8. t16 自己跑完也不留垃圾 */
 ok('t16 跑完 .tmp 仍然为空', tmpDirs().length === 0, tmpDirs());
+
+/* 9. 静态：没有脚本在 process.exit 之后还留着代码（旧死代码）
+ *    t9 曾在文件中段 process.exit(0)，后面那一整段重复副本从来没跑过（2026-12 修）
+ *    判定：先把字符串与注释抹掉，再看 process.exit(...) 之后还剩不剩代码 */
+const BLK_OPEN = '/' + '*';
+const BLK_CLOSE = '*' + '/';
+const DEAD = [];
+for (const f of fs.readdirSync(import.meta.dirname)) {
+  if (!/\.mjs$/.test(f)) continue;
+  const lines = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8').split(/\r?\n/);
+  let inBlock = false;
+  lines.forEach((ln, i) => {
+    let w = ln.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""');
+    if (inBlock) {
+      const e = w.indexOf(BLK_CLOSE);
+      if (e < 0) return;
+      w = w.slice(e + 2); inBlock = false;
+    }
+    const b = w.indexOf(BLK_OPEN);
+    if (b >= 0) {
+      const e2 = w.indexOf(BLK_CLOSE, b + 2);
+      if (e2 < 0) { w = w.slice(0, b); inBlock = true; }
+      else w = w.slice(0, b) + ' ' + w.slice(e2 + 2);
+    }
+    w = w.replace(/\/\/.*$/, '');
+    const re = /process\.exit\(([^()]*)\)/g;
+    let m;
+    while ((m = re.exec(w))) {
+      const rest = w.slice(m.index + m[0].length).replace(/[\s;})]+$/, '');
+      if (rest) DEAD.push(f + ':' + (i + 1) + ' → ' + rest.slice(0, 40));
+    }
+  });
+}
+ok('没有脚本在 process.exit 之后还留着代码（死代码）', DEAD.length === 0, DEAD);
+
+/* 10. 静态：按步骤计数的脚本，失败要让退出码非 0（以前 t9 恒为 0） */
+const BAD_EXIT = ['t9.mjs'].filter((f) => {
+  const t = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8');
+  return t.indexOf('process.exit(fail ? 1 : 0)') < 0;
+});
+ok('按步骤计数的脚本按 fail 决定退出码', BAD_EXIT.length === 0, BAD_EXIT);
 
 console.log('\n通过 ' + pass + ' · 失败 ' + fail);
 process.exit(fail ? 1 : 0);
