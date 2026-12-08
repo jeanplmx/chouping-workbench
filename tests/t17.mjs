@@ -168,6 +168,26 @@ const coverWarn = await step('覆盖没达到时给提示', () => ev(`(async()=>
 ok('覆盖项不够 / 取值不存在时给提示（不开月份覆盖也要提示）',
   coverWarn && /还差/.test(coverWarn.msg || '') && /没有符合条件的凭证/.test(coverWarn.msg || ''), coverWarn);
 
+/* ---------- 5d 月份覆盖 + 类别覆盖同时开：月份配额不变 ---------- */
+const quota = await step('各月名额与算法一致（覆盖项只影响桶里挑谁）', () => ev(`(async()=>{
+  const C=window.__WB.C, l=window.__WB.S.lists[0];
+  const pop=l._c.voucherList;
+  const mb=C.monthBuckets(pop);
+  const pops={}; mb.ms.forEach(function(m){pops[m]=mb.buckets[m].length;});
+  const n=6, minPer=1;
+  const alloc=C.algoAlloc(pops, mb.ms, n, minPer);
+  const res=C.drawVouchers({
+    vouchers:pop, n:n, months:mb.ms, minPerMonth:minPer, seed:'t17q',
+    excludeKeys:new Set(), sm:null, amountFn:function(){return 0;},
+    units:[{min:1,label:'随便命中',hit:function(){return true;}}]
+  });
+  const got={}; res.byMonth.forEach(function(b){got[b.month]=b.alloc;});
+  const diff=[];
+  mb.ms.forEach(function(m){ if((got[m]||0)!==(alloc[m]||0)) diff.push(m+': '+alloc[m]+'→'+got[m]); });
+  return {alloc:alloc, got:got, diff:diff, total:res.total};
+})()`, true));
+ok('月份覆盖与类别覆盖同时开时，各月名额不变（月份口径没动）', quota && quota.diff.length === 0, quota);
+
 /* ---------- 5c 覆盖项上限（位掩码 30 项） ---------- */
 const coverCap = await step('覆盖项加到 30 个后，第 31 个被拦下', () => ev(`(async()=>{
   const S=window.__WB.S;
