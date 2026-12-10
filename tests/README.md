@@ -28,14 +28,16 @@
 | `t16.mjs` | 端到端脚本卫生：跑完不留浏览器临时配置目录 + 没有「退出后还留代码」的死代码（10 项） |
 | `t17.mjs` | v1.1 验收：滚动位置保持 / 清除全部筛选 / 类别覆盖（含缺口提示与上限）/ 参数页新格式 / 抽样集清单常驻 / 删除本次结果（32 项） |
 | `t18.mjs` | v1.2 验收：覆盖取值气泡输入（贴多个→气泡 / 单独删 / 改个数）/ 抽样集清单常驻 / 手选同步 / 逐条删除 / 导出跟着删除走 / 持久化与旧格式迁移 / 覆盖上限（42 项） |
+| `t19.mjs` | v1.3 验收：一轮制（抽→删→补抽→导出即结束）/ 类别覆盖新填法（默认摘要列 + 实时校验「xxx 不存在」+ 气泡命中数）/ 只看本条件 + 按凭证折叠 / 取值行人工指定与恢复默认（45 项） |
 | `shot.mjs` / `shot-mock.mjs` | 界面截图、设计稿截图 |
+| `shot-v07.mjs` / `shot-v08.mjs` / `shot-v13.mjs` | 各版本界面截图：v13 的输出进 `docs/screenshots/`（入说明书用） |
 
 输出：截图落 `tests/_out/`（不入库），控制台打 `✔ / ✘` 与关键数值。
 
 ## 在 CI 里
 
-`.github/workflows/ci.yml` 只做三件事：语法检查 → `node src/build.mjs` → 校验 `dist/` 与源码一致 → `node tests/smoke.mjs`。
-浏览器端到端用例（t5～t18）依赖本机 Edge 路径，不在 CI 跑，改动 `src/` 后请本地跑一遍。CI 只对 `tests/**/*.mjs` 做语法检查。
+`.github/workflows/ci.yml` 做四件事：语法检查 → `node src/build.mjs` → 校验 `dist/` 与源码一致 → `node src/build-manual.mjs` 校验 `docs/`（说明书 HTML）与 Markdown 源一致 → `node tests/smoke.mjs`。
+浏览器端到端用例（t5～t19）依赖本机 Edge 路径，不在 CI 跑，改动 `src/` 后请本地跑一遍。CI 只对 `tests/**/*.mjs` 做语法检查。
 
 ## 样本（`fixtures/`）
 

@@ -232,6 +232,25 @@ button { cursor: pointer; }
 .grid tbody tr.v-faint:hover td { background: #f4f6f9; }
 .grid tbody tr.v-faint .c-key { background: #fbfcfd; }
 
+/* v1.3：按凭证折叠（一凭证一行，点开看这张凭证命中的行） */
+tr.fold-row { cursor: pointer; }
+tr.fold-row.open > td { background: #f6f9fd; }
+tr.fold-sub > td { background: #fbfcfe; font-size: 11.5px; color: var(--ink-2); }
+tr.fold-sub > td.c-key { color: #b7bec8; }
+.fold-ar { display: inline-block; width: 13px; flex: 0 0 auto; color: var(--ink-3); font-size: 10px; }
+.fold-tag { flex: 0 0 auto; font-style: normal; font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 999px; padding: 0 5px; margin-left: 4px; }
+.key-cell > span:not(.fold-ar) { min-width: 0; }
+
+/* v1.3：凭证明细弹窗——按条件组挑取值行 */
+.voucher-groups { display: flex; flex-direction: column; gap: 10px; }
+.voucher-groups .mini-table th { white-space: nowrap; }
+.vg-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fcfcfd; }
+.vg-h { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.vg-cur { font-size: 11.5px; color: var(--ink-2); margin-bottom: 6px; }
+.vg-flag { font-size: 10.5px; color: #8a6d1f; background: #fdf6e3; border: 1px solid #f0e2b6; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.voucher-all { font-size: 12px; color: var(--ink-2); }
+.voucher-all summary { cursor: pointer; color: var(--blue); }
+
 /* 列宽拖拽（v0.7） */
 .col-rs {
   position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
@@ -507,10 +526,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .res-table .ell-k { max-width: 176px; font-family: var(--mono); font-size: 11.5px; }
 .res-table .k { font-family: var(--mono); font-size: 11.5px; }
 .res-table .exp { cursor: pointer; color: var(--blue); font-size: 11.5px; }
+/* v1.3：本次抽凭结果行内删除 */
+.res-table .x-del { border: 0; background: none; color: var(--ink-3); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; border-radius: 4px; }
+.res-table .x-del:hover { color: var(--red); background: #fdeceb; }
+/* v1.3：导出记录的展开详情 */
+.exp-detail { flex: 1 0 100%; padding: 7px 2px 2px; font-size: 11.5px; color: var(--ink-2); line-height: 1.75; border-top: 1px dashed var(--line); margin-top: 5px; }
 
 .batch-list { display: flex; flex-direction: column; gap: 5px; }
 .batch-item {
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; background: #fff;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; background: #fff; flex-wrap: wrap;
   display: flex; align-items: center; gap: 8px; font-size: 11.5px;
 }
 .batch-item .bt-main { flex: 1; min-width: 0; }
@@ -810,6 +834,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 }
 .cover-chip .fbtn.fdel { border: 0; background: none; color: var(--ink-3); padding: 0 3px; line-height: 1; }
 .cover-chip .fbtn.fdel:hover { color: var(--red); }
+
+/* v1.3：引导文案、实时校验（xxx 不存在）、每个取值的命中数 */
+.cover-hint { margin-top: 5px; font-size: 11.5px; color: var(--ink-3); line-height: 1.6; }
+.cover-live { margin-top: 3px; font-size: 11.5px; line-height: 1.7; }
+.cover-live .cv-ok { color: #1f7a4d; }
+.cover-live .cv-bad { color: var(--red); }
+.cover-chip .chip-hit { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.cover-chip.miss { background: #fff6f6; border-color: #f0c8c8; }
+.cover-chip.miss .chip-hit { color: var(--red); }
 
 /* ---------- 筛选面板 v0.4：条件卡 + 保存条 + 全局筛选组库 ---------- */
 .panel-body.flexcol { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 10px 0; }

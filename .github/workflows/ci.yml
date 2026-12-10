@@ -21,6 +21,7 @@ jobs:
           node --check src/core.js
           node --check src/ui.js
           node --check src/build.mjs
+          node --check src/build-manual.mjs
           for f in tests/*.mjs tests/lib/*.mjs; do node --check "$f"; done
 
       - name: 构建单文件产物
@@ -34,6 +35,16 @@ jobs:
             exit 1
           fi
           echo "dist/ 与源码一致"
+
+      - name: 说明书产物同步
+        run: |
+          node src/build-manual.mjs
+          if [ -n "$(git status --porcelain -- docs/)" ]; then
+            echo "::error::docs/ 与 Markdown 源不一致：请在本地运行 node src/build-manual.mjs 并把产物一起提交"
+            git --no-pager diff --stat -- docs/
+            exit 1
+          fi
+          echo "docs/ 与 Markdown 源一致"
 
       - name: 冒烟测试（Node，不开浏览器）
         run: node tests/smoke.mjs

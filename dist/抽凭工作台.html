@@ -239,6 +239,25 @@ button { cursor: pointer; }
 .grid tbody tr.v-faint:hover td { background: #f4f6f9; }
 .grid tbody tr.v-faint .c-key { background: #fbfcfd; }
 
+/* v1.3：按凭证折叠（一凭证一行，点开看这张凭证命中的行） */
+tr.fold-row { cursor: pointer; }
+tr.fold-row.open > td { background: #f6f9fd; }
+tr.fold-sub > td { background: #fbfcfe; font-size: 11.5px; color: var(--ink-2); }
+tr.fold-sub > td.c-key { color: #b7bec8; }
+.fold-ar { display: inline-block; width: 13px; flex: 0 0 auto; color: var(--ink-3); font-size: 10px; }
+.fold-tag { flex: 0 0 auto; font-style: normal; font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 999px; padding: 0 5px; margin-left: 4px; }
+.key-cell > span:not(.fold-ar) { min-width: 0; }
+
+/* v1.3：凭证明细弹窗——按条件组挑取值行 */
+.voucher-groups { display: flex; flex-direction: column; gap: 10px; }
+.voucher-groups .mini-table th { white-space: nowrap; }
+.vg-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fcfcfd; }
+.vg-h { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.vg-cur { font-size: 11.5px; color: var(--ink-2); margin-bottom: 6px; }
+.vg-flag { font-size: 10.5px; color: #8a6d1f; background: #fdf6e3; border: 1px solid #f0e2b6; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.voucher-all { font-size: 12px; color: var(--ink-2); }
+.voucher-all summary { cursor: pointer; color: var(--blue); }
+
 /* 列宽拖拽（v0.7） */
 .col-rs {
   position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
@@ -514,10 +533,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .res-table .ell-k { max-width: 176px; font-family: var(--mono); font-size: 11.5px; }
 .res-table .k { font-family: var(--mono); font-size: 11.5px; }
 .res-table .exp { cursor: pointer; color: var(--blue); font-size: 11.5px; }
+/* v1.3：本次抽凭结果行内删除 */
+.res-table .x-del { border: 0; background: none; color: var(--ink-3); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; border-radius: 4px; }
+.res-table .x-del:hover { color: var(--red); background: #fdeceb; }
+/* v1.3：导出记录的展开详情 */
+.exp-detail { flex: 1 0 100%; padding: 7px 2px 2px; font-size: 11.5px; color: var(--ink-2); line-height: 1.75; border-top: 1px dashed var(--line); margin-top: 5px; }
 
 .batch-list { display: flex; flex-direction: column; gap: 5px; }
 .batch-item {
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; background: #fff;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; background: #fff; flex-wrap: wrap;
   display: flex; align-items: center; gap: 8px; font-size: 11.5px;
 }
 .batch-item .bt-main { flex: 1; min-width: 0; }
@@ -818,6 +842,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .cover-chip .fbtn.fdel { border: 0; background: none; color: var(--ink-3); padding: 0 3px; line-height: 1; }
 .cover-chip .fbtn.fdel:hover { color: var(--red); }
 
+/* v1.3：引导文案、实时校验（xxx 不存在）、每个取值的命中数 */
+.cover-hint { margin-top: 5px; font-size: 11.5px; color: var(--ink-3); line-height: 1.6; }
+.cover-live { margin-top: 3px; font-size: 11.5px; line-height: 1.7; }
+.cover-live .cv-ok { color: #1f7a4d; }
+.cover-live .cv-bad { color: var(--red); }
+.cover-chip .chip-hit { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.cover-chip.miss { background: #fff6f6; border-color: #f0c8c8; }
+.cover-chip.miss .chip-hit { color: var(--red); }
+
 /* ---------- 筛选面板 v0.4：条件卡 + 保存条 + 全局筛选组库 ---------- */
 .panel-body.flexcol { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 10px 0; }
 .fcard { border: 1px solid var(--line); border-radius: 7px; background: #fff; box-shadow: 0 1px 2px rgba(20,30,45,.04); flex: 0 0 auto; }
@@ -877,7 +910,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 <body>
 <div class="app" id="app" data-tab="data">
   <header class="topbar">
-    <div class="brand"><span class="dot"></span>抽凭工作台<span class="ver">v1.2.0</span></div>
+    <div class="brand"><span class="dot"></span>抽凭工作台<span class="ver">v1.3.0</span></div>
     <nav class="tabs">
       <button data-tab="data" class="active">① 数据与筛选</button>
       <button data-tab="sample">② 抽凭与结果</button>
@@ -2239,7 +2272,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     glib: { groups: [], cats: [] },
     ui: {
       page: 1, pageSize: 100, sortCol: null, sortDir: 1,
-      search: '', sel: new Set(), poolOpen: {}, poolQuery: '',
+      search: '', sel: new Set(), poolOpen: {}, poolQuery: '', expOpen: {},
       draftCond: { col: -1, op: '', v1: '', v2: '', vIn: '' },
       groupName: '', groupCat: null, addOpen: false, addTo: '',
       glibQuery: '', glibCat: '', glibFold: {}
@@ -2738,6 +2771,42 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     return Math.round(Math.min(Math.max(w, 58), cap));
   }
 
+  /** v1.3：一行的单元格 HTML（数据表与折叠视图共用） */
+  function dataCellsHTML(l, row, cols) {
+    return cols.map(function (ci) {
+      var v = row[ci];
+      var t = l.types[ci];
+      var cls = t === 'number' ? 'num' : (ci === 0 ? 'mono' : '');
+      var disp = t === 'number' ? C.fmtCell(v, t) : (v == null ? '' : String(v));
+      return '<td class="' + cls + '" title="' + esc(disp) + '">' + esc(disp) + '</td>';
+    }).join('');
+  }
+
+  /** v1.3：这几行里金额最大的那一行（并列取原表行号小的） */
+  function repRowOfRows(l, rows) {
+    if (!rows.length) return -1;
+    var best = rows[0], bestAmt = -Infinity;
+    rows.forEach(function (ri) {
+      var a = rowAmount(l, ri);
+      if (a > bestAmt) { bestAmt = a; best = ri; }
+    });
+    return best;
+  }
+
+  /** v1.3：这张凭证在指定的几组里命中的行（只看本条件用） */
+  function foldRowsOf(l, v, onlyGs) {
+    var c = ensureDerived(l);
+    var out = [];
+    onlyGs.forEach(function (g) {
+      var conds = actConds(g.conds);
+      v.rows.forEach(function (ri) {
+        if (out.indexOf(ri) >= 0) return;
+        if (condsHit(l.rows[ri], conds, g.logic, l, c.keys[ri])) out.push(ri);
+      });
+    });
+    return out;
+  }
+
   function selBarHTML(sel) {
     if (!sel.length) return '<span class="chip">勾选行后可按凭证加入抽样集</span>';
     return '<button class="btn sm" data-act="clear-sel">取消选择</button>' +
@@ -2761,22 +2830,51 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     var u = lstate(l);
     var fv = filteredVouchers(l);
     var idx = filteredSorted(l);
-    var total = idx.length;
-    var pages = Math.max(1, Math.ceil(total / u.pageSize));
-    if (u.page > pages) u.page = pages;
-    var start = (u.page - 1) * u.pageSize;
-    var pageIdx = idx.slice(start, start + u.pageSize);
     var cols = visibleCols(l);
     var ps = poolSet(l);
     var sel = u.sel || [];
     var hidN = (l.hidden || []).length;
     var vmode = filterMode(l) === 'voucher';
     var vhits = vmode ? c._vhits : null;
+    /* v1.3：任一组打开「只看本条件」→ 只显示这些组命中的分录，并按凭证折叠（一凭证一行） */
+    var allGs = l.filters.vgroups || [];
+    var onlyGs = vmode ? allGs.filter(function (g) {
+      return g.on !== false && g.only && actConds(g.conds).length;
+    }) : [];
+    var foldMode = onlyGs.length > 0;
+    var total, pages, pageIdx;
+    if (foldMode) {
+      var vlist = fv.vouchers.slice();
+      if (u.sortCol != null && u.sortCol !== -2) {
+        var scol = u.sortCol, sdir = u.sortDir;
+        vlist.sort(function (a, b) {
+          var ra = a.rows[0], rb = b.rows[0];
+          var va = scol === -1 ? c.keys[ra] : l.rows[ra][scol];
+          var vb = scol === -1 ? c.keys[rb] : l.rows[rb][scol];
+          var rr;
+          if (typeof va === 'number' && typeof vb === 'number') rr = va - vb;
+          else rr = String(va == null ? '' : va).localeCompare(String(vb == null ? '' : vb), 'zh-CN');
+          if (rr === 0) rr = a.key < b.key ? -1 : (a.key > b.key ? 1 : 0);
+          return sdir > 0 ? rr : -rr;
+        });
+      }
+      total = vlist.length;
+      pages = Math.max(1, Math.ceil(total / u.pageSize));
+      if (u.page > pages) u.page = pages;
+      var fstart = (u.page - 1) * u.pageSize;
+      pageIdx = vlist.slice(fstart, fstart + u.pageSize);
+    } else {
+      total = idx.length;
+      pages = Math.max(1, Math.ceil(total / u.pageSize));
+      if (u.page > pages) u.page = pages;
+      var start = (u.page - 1) * u.pageSize;
+      pageIdx = idx.slice(start, start + u.pageSize);
+    }
 
     var html = '';
     html += '<div class="toolbar">' +
-      '<span class="chip acc">筛选后 <b>' + nf(total) + '</b> 行</span>' +
-      '<span class="chip">凭证 <b>' + nf(fv.stats.voucherCount) + '</b></span>' +
+      '<span class="chip acc">筛选后 <b>' + nf(total) + '</b>' + (foldMode ? ' 个凭证' : ' 行') + '</span>' +
+      (foldMode ? '' : '<span class="chip">凭证 <b>' + nf(fv.stats.voucherCount) + '</b></span>') +
       ((l.pool || []).length ? '<button class="chip" data-act="goto-pool" style="cursor:pointer">样本 <b>' + nf(l.pool.length) + '</b> 凭证 ›</button>' : '') +
       (total !== l.rows.length ? '<span class="chip warn">总 ' + nf(l.rows.length) + ' 行</span>' : '') +
       (hidN ? '<button class="chip hide-chip" data-act="show-all-cols" title="点击全部显示">已隐藏 ' + hidN + ' 列 · 全部显示</button>' : '') +
@@ -2820,32 +2918,60 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (!pageIdx.length) {
       html += '<tr><td colspan="' + (cols.length + 2) + '" style="text-align:center;color:#7d8794;height:120px;white-space:normal">当前条件下没有数据，请在右侧调整筛选条件</td></tr>';
     }
-    pageIdx.forEach(function (ri) {
-      var row = l.rows[ri];
-      var key = c.keys[ri];
-      var inPool = ps.has(key);
-      var isSel = sel.indexOf(ri) >= 0;
-      var faint = vhits && !vhits.has(ri);
-      html += '<tr class="' + (isSel ? 'sel ' : '') + (inPool ? 'in-pool' : '') + (faint ? 'v-faint' : '') + '" data-row="' + ri + '">';
-      html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + ri + '"' + (isSel ? ' checked' : '') + '></td>';
-      html += '<td class="c-key"><div class="key-cell">' +
-        (inPool ? '<i class="pool-flag" title="已在抽样集">✓</i>' : '') +
-        '<span title="' + esc(key) + '">' + esc(key) + '</span>' +
-        (faint ? '<i class="v-in" title="同一凭证内的其他分录">凭证内</i>' : '') +
-        '</div></td>';
-      cols.forEach(function (ci) {
-        var v = row[ci];
-        var t = l.types[ci];
-        var cls = t === 'number' ? 'num' : (ci === 0 ? 'mono' : '');
-        var disp = t === 'number' ? C.fmtCell(v, t) : (v == null ? '' : String(v));
-        html += '<td class="' + cls + '" title="' + esc(disp) + '">' + esc(disp) + '</td>';
+    if (foldMode) {
+      /* v1.3：折叠视图——一凭证一行，点开看这张凭证命中的行 */
+      var foldState = u.fold || {};
+      pageIdx.forEach(function (v) {
+        var rows = foldRowsOf(l, v, onlyGs);
+        var open = !!foldState[v.key];
+        var rep = repRowOfRows(l, rows);
+        var key = v.key;
+        var inPool = ps.has(key);
+        var isSel = rep >= 0 && sel.indexOf(rep) >= 0;
+        html += '<tr class="fold-row' + (open ? ' open' : '') + (inPool ? ' in-pool' : '') + '" data-act="fold-toggle" data-k="' + esc(key) + '">';
+        html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + rep + '"' + (isSel ? ' checked' : '') + '></td>';
+        html += '<td class="c-key"><div class="key-cell">' +
+          '<span class="fold-ar">' + (open ? '▾' : '▸') + '</span>' +
+          (inPool ? '<i class="pool-flag" title="已在抽样集">✓</i>' : '') +
+          '<span title="' + esc(key) + '">' + esc(key) + '</span>' +
+          '<i class="fold-tag" title="这几组命中的分录数">' + rows.length + ' 行</i>' +
+          onlyGs.map(function (g) { return '<i class="fold-tag" title="' + esc(vgroupName(l, g)) + '">组 ' + (allGs.indexOf(g) + 1) + '</i>'; }).join('') +
+          '</div></td>';
+        html += dataCellsHTML(l, l.rows[rep], cols);
+        html += '</tr>';
+        if (open) {
+          rows.forEach(function (ri) {
+            var isSel2 = sel.indexOf(ri) >= 0;
+            html += '<tr class="fold-sub' + (isSel2 ? ' sel' : '') + '" data-row="' + ri + '">';
+            html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + ri + '"' + (isSel2 ? ' checked' : '') + '></td>';
+            html += '<td class="c-key"><div class="key-cell"><span class="fold-ar">↳</span></div></td>';
+            html += dataCellsHTML(l, l.rows[ri], cols);
+            html += '</tr>';
+          });
+        }
       });
-      html += '</tr>';
-    });
+    } else {
+      pageIdx.forEach(function (ri) {
+        var row = l.rows[ri];
+        var key = c.keys[ri];
+        var inPool = ps.has(key);
+        var isSel = sel.indexOf(ri) >= 0;
+        var faint = vhits && !vhits.has(ri);
+        html += '<tr class="' + (isSel ? 'sel ' : '') + (inPool ? 'in-pool' : '') + (faint ? 'v-faint' : '') + '" data-row="' + ri + '">';
+        html += '<td class="c-check"><input type="checkbox" data-act="row-check" data-row="' + ri + '"' + (isSel ? ' checked' : '') + '></td>';
+        html += '<td class="c-key"><div class="key-cell">' +
+          (inPool ? '<i class="pool-flag" title="已在抽样集">✓</i>' : '') +
+          '<span title="' + esc(key) + '">' + esc(key) + '</span>' +
+          (faint ? '<i class="v-in" title="同一凭证内的其他分录">凭证内</i>' : '') +
+          '</div></td>';
+        html += dataCellsHTML(l, row, cols);
+        html += '</tr>';
+      });
+    }
     html += '</tbody></table></div>';
 
     html += '<div class="pager">' +
-      '<span>共 <b>' + nf(total) + '</b> 行 · 第 ' + u.page + '/' + pages + ' 页</span>' +
+      '<span>共 <b>' + nf(total) + '</b>' + (foldMode ? ' 个凭证' : ' 行') + ' · 第 ' + u.page + '/' + pages + ' 页</span>' +
       '<button class="btn sm" data-act="page" data-p="' + (u.page - 1) + '"' + (u.page <= 1 ? ' disabled' : '') + '>上一页</button>' +
       '<button class="btn sm" data-act="page" data-p="' + (u.page + 1) + '"' + (u.page >= pages ? ' disabled' : '') + '>下一页</button>' +
       '<div class="spacer"></div>' +
@@ -3078,6 +3204,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       '<input class="cbox" type="checkbox" data-act="toggle-vg" data-g="' + esc(g.id) + '" title="启用/停用这组"' + (g.on === false ? '' : ' checked') + '>' +
       '<span class="idx">组 ' + (idx + 1) + '</span>' +
       '<span class="vgrp-sum">' + esc(vgroupName(l, g)) + '</span>' +
+      '<button class="btn sm ghost' + (g.only ? ' on' : '') + '" data-act="toggle-vg-only" data-g="' + esc(g.id) + '" title="只显示这一组命中的分录（表格会按凭证折叠成一凭证一行）">' + (g.only ? '只看本条件 ✓' : '只看本条件') + '</button>' +
       '<button class="btn sm ghost" data-act="toggle-vg-logic" data-g="' + esc(g.id) + '" title="组内条件如何组合">' +
       (g.logic === 'OR' ? '任一满足' : '全部满足') + '</button>' +
       '<button class="del" data-act="del-vg" data-g="' + esc(g.id) + '" title="删除这组">×</button>' +
@@ -3492,8 +3619,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (reps && reps.length) {
       var hit = null;
       reps.forEach(function (r) { if (r.gid === gid) hit = r; });
-      if (hit) return { row: hit.row, hits: hit.hits, amt: hit.amt };
-      return { row: reps[idx] ? reps[idx].row : it.rep, hits: reps[idx] ? reps[idx].hits : 0, amt: reps[idx] ? reps[idx].amt : null };
+      if (hit) return { row: hit.row, hits: hit.hits, amt: hit.amt, manual: hit.manual };
+      return { row: reps[idx] ? reps[idx].row : it.rep, hits: reps[idx] ? reps[idx].hits : 0, amt: reps[idx] ? reps[idx].amt : null, manual: reps[idx] ? reps[idx].manual : false };
     }
     return { row: it.rep, hits: 0, amt: null };
   }
@@ -3511,6 +3638,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     return S.sm.months;
   }
 
+  /** v1.3：这一轮还差几个（目标个数 − 当前样本数）；0 = 已达目标 */
+  function drawTarget(l) {
+    return Math.max(0, S.sm.n - ((l.pool || []).length));
+  }
+
   function currentDraw(l) {
     var pop = population(l);
     var months = S.sm.coverage ? coverageMonths() : null;
@@ -3518,7 +3650,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     var seed = S.sm.seed || '__preview__';
     return C.drawVouchers({
       vouchers: pop.vouchers,
-      n: S.sm.n,
+      n: drawTarget(l),
       months: months,
       minPerMonth: S.sm.minPerMonth,
       seed: seed,
@@ -3568,6 +3700,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (S.sm.months == null) S.sm.months = pop.stats.months.slice();
     var dr = currentDraw(l);
     var willDraw = dr.picked.length;
+    /* v1.3：一轮制——目标个数 = 界面上的「凭证个数」，删掉几个就补几个 */
+    var need = drawTarget(l);
+    var poolN = (l.pool || []).length;
+    var drewRound = !!S.lastRun[l.id];
+    var btnLabel = need <= 0 ? '已达目标个数' : (drewRound ? ('继续补抽（还差 ' + need + ' 个）') : '确认抽凭');
 
     var html = '<div class="sample-scroll">';
 
@@ -3693,36 +3830,25 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     }
     html += '<div class="card" style="padding:12px 14px">' + emptyTip +
       '<div class="run-bar">' +
-      '<button class="btn primary lg" data-act="run-sample"' + (avail.length ? '' : ' disabled') + '>确认抽凭</button>' +
+      '<button class="btn primary lg" data-act="run-sample"' + (avail.length && need > 0 ? '' : ' disabled') + '>' + btnLabel + '</button>' +
       '<div class="tip">' + (avail.length ?
         ('将从 <b>' + nf(avail.length) + '</b> 个可抽凭证中抽取 <b>' + nf(willDraw) + '</b> 个' +
           (S.sm.coverage && months.length ? '，覆盖 ' + (S.sm.months || []).length + ' 个月份' : '') +
           (S.sm.amtOn ? '，其中 <b>' + nf(dr.amtHitTotal || 0) + '</b> 个来自大额池' : '') +
-          '，结果追加到右侧抽样集。') : '当前没有可抽的凭证。') +
+          (need > 0 && poolN > 0 ? '，补进下方样本清单（当前 ' + poolN + ' / ' + nf(S.sm.n) + ' 个）。' : '，结果加进下方样本清单。')) : '当前没有可抽的凭证。') +
       '</div></div>' +
       (avail.length && dr.warnings.length ? '<div class="diag-msg warn" style="margin-top:10px">' + dr.warnings.map(esc).join('<br>') + '</div>' : '') +
       '</div>';
 
-    // 结果
-    var last = S.lastRun[l.id];
-    if (!last && (l.batches || []).length) last = { batchId: l.batches[l.batches.length - 1].id };
-    if (last) {
-      var batch = (l.batches || []).filter(function (b) { return b.id === last.batchId; })[0];
-      if (batch) {
-        html += '<div class="card"><div class="card-title"><span class="step">✓</span>本次抽凭结果' +
-          '<span class="right">' + timeLabel(batch.at) + ' · 种子 ' + esc(batch.seed) + '</span></div>';
-        html += '<div class="field" style="margin-bottom:8px">' +
-          '<span class="chip acc">抽中 <b>' + nf(batch.keys.length) + '</b> 个凭证</span>' +
-          '<span class="chip">合计 <b>' + nf(batch.rows) + '</b> 行</span>' +
-          (batch.coverage ? '<span class="chip">覆盖 <b>' + (batch.months || []).length + '</b> 个月</span>' : '') +
-          '<div class="spacer" style="flex:1"></div>' +
-          '<button class="btn sm" data-act="view-batch" data-id="' + batch.id + '">查看明细</button>' +
-          '<button class="btn sm danger" data-act="undo-batch" data-id="' + batch.id + '">删除本次结果</button>' +
-          '</div>';
-        html += resultFieldsTable(l, batch.keys);
-        html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页一致 · 借方/贷方与其余字段均取代表行（导出时按条件组各取该组命中行中金额最大的一行）</span></div>';
-        html += '</div>';
-      }
+    // 本次抽凭结果（v1.3：以抽样集为准——抽中的与手选的都在这里，每一行都能删）
+    if (poolN) {
+      html += '<div class="card"><div class="card-title"><span class="step">✓</span>本次抽凭结果' +
+        '<span class="right">目标 ' + nf(S.sm.n) + ' 个 · 已抽 <b>' + nf(poolN) + '</b> 个 · ' + nf(poolRows(l)) + ' 行' +
+        (need > 0 ? ' · 还差 ' + need + ' 个' : '') + '</span></div>';
+      html += '<div class="field" style="margin-bottom:8px"><span class="note">每一行右侧的 × = 删掉这张凭证；删完点上面的「继续补抽」补回目标个数。导出导的就是这里剩下的。</span></div>';
+      html += resultFieldsTable(l);
+      html += '<div class="field" style="margin:8px 0 0"><span class="note">列 = 第 4 步「抽样明细字段」，与导出「底稿粘贴」页一致 · 借方/贷方与其余字段均取代表行（导出时按条件组各取该组命中行中金额最大的一行）</span></div>';
+      html += '</div>';
     }
 
     // 抽样集清单（v1.2：常驻在页面上，看着自己删；导出的就是这里剩下的）
@@ -3730,20 +3856,31 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       '<span class="right">' + nf((l.pool || []).length) + ' 个凭证 · ' + nf(poolRows(l)) + ' 行 · 导出导的就是这里剩下的</span></div>' +
       poolListHTML(l) + '</div>';
 
-    // 批次历史
-    var bs = (l.batches || []).slice().reverse();
-    html += '<div class="card"><div class="card-title">抽凭批次<span class="right">' +
+    // 导出记录（v1.3：抽凭批次历史不展示；导出一次写一条，导出即这一轮结束）
+    var exs = (l.exports || []).slice().reverse();
+    html += '<div class="card"><div class="card-title">导出记录<span class="right">' +
       ((l.pool || []).length ? '<button class="btn sm" data-act="export" title="导出样本 xlsx（与顶栏同一个按钮）">导出样本 xlsx</button> · ' : '') +
-      bs.length + ' 次</span></div>';
-    if (!bs.length) html += '<div class="cond-empty">还没有抽凭记录。</div>';
+      exs.length + ' 次</span></div>';
+    if (!exs.length) html += '<div class="cond-empty">还没有导出记录。导出会写一条记录（用了哪些条件、导出了多少凭证），并结束这一轮。</div>';
     else {
-      html += '<div class="batch-list">' + bs.slice(0, 12).map(function (b) {
-        return '<div class="batch-item"><div class="bt-main">' +
-          '<div class="bt-t">' + esc(b.name || '抽凭') + ' · ' + b.keys.length + ' 凭证 / ' + nf(b.rows) + ' 行</div>' +
-          '<div class="bt-s">' + timeLabel(b.at) + ' · 种子 ' + esc(b.seed) + (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 月' : ' · 随机') + '</div>' +
+      html += '<div class="batch-list">' + exs.slice(0, 12).map(function (x) {
+        var open = !!S.ui.expOpen[x.id];
+        var c1 = (x.conds && x.conds[0]) ? x.conds[0] : '（未设筛选条件）';
+        var more = (x.conds && x.conds.length > 1) ? (' 等 ' + x.conds.length + ' 组条件') : '';
+        return '<div class="batch-item">' +
+          '<div class="bt-main">' +
+          '<div class="bt-t">' + esc(c1.slice(0, 40)) + more + ' · ' + x.n + ' 凭证 / ' + nf(x.rows) + ' 行</div>' +
+          '<div class="bt-s">' + timeLabel(x.at) + ' · ' + esc(x.file || '') + '</div>' +
           '</div>' +
-          '<button class="btn sm ghost" data-act="view-batch" data-id="' + b.id + '">查看</button>' +
-          '<button class="btn sm ghost danger" data-act="undo-batch" data-id="' + b.id + '">撤销</button></div>';
+          '<button class="btn sm ghost" data-act="toggle-export" data-id="' + x.id + '">' + (open ? '收起' : '详情') + '</button>' +
+          (open ? ('<div class="exp-detail">' +
+            (x.conds && x.conds.length ? x.conds.map(function (t, i) { return '<div>条件' + (i + 1) + '：' + esc(t) + '</div>'; }).join('') : '<div>（未设筛选条件）</div>') +
+            '<div>样本：' + x.n + ' 个凭证 / ' + nf(x.rows) + ' 行 · 目标 ' + nf(x.nTarget || 0) + ' 个</div>' +
+            (x.covers && x.covers.length ? ('<div>覆盖：' + x.covers.map(esc).join('；') + '</div>') : '') +
+            '<div>范围：' + (x.scope === 'all' ? '全部数据' : '当前筛选结果') + ' · 种子 ' + esc(x.seed || '（随机）') + '</div>' +
+            '<div>文件：' + esc(x.file || '') + '</div>' +
+            '</div>') : '') +
+          '</div>';
       }).join('') + '</div>';
     }
     html += '</div>';
@@ -3816,11 +3953,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   function coverDimsHTML(l) {
     var dims = S.sm.coverDims || [];
     var cols = l.headers.map(function (x, i) { return { i: i, n: x }; });
-    var h = '<div class="ov-sec ov-cover"><div class="ov-h"><span class="ov-t">类别覆盖</span>' +
-      '<span class="note">在月份之外，再保证「某一列包含某段文本」都抽到</span></div>';
+    var h = '<div class="ov-sec ov-cover"><div class="ov-h"><span class="ov-t">每类至少抽到 N 个</span>' +
+      '<span class="note">在某一列里圈定要覆盖的类别，抽样时每个类别至少抽到 N 个凭证</span></div>';
     if (!dims.length) {
       h += '<div class="note" style="margin-top:6px">还没有覆盖项。例：<b>科目名称 包含「业务招待费」至少 1 个</b> —— ' +
-        '一次贴多个也行（用逗号、顿号或换行隔开），会变成一排气泡。</div>';
+        '一次贴多个也行（用顿号、逗号或换行隔开），回车后变成一排气泡，每个气泡上写着这一类命中几个凭证。</div>';
     } else {
       h += '<div class="cover-list">' + dims.map(function (d, di) {
         var vals = d.values || [];
@@ -3829,13 +3966,17 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
             '<select class="cover-col" id="coverCol' + di + '" data-ci="' + di + '" title="选哪一列">' +
             cols.map(function (c) { return '<option value="' + c.i + '"' + (d.col === c.i ? ' selected' : '') + '>' + esc(c.n) + '</option>'; }).join('') +
             '</select>' +
-            '<textarea class="cover-text" id="coverText' + di + '" data-ci="' + di + '" rows="1" placeholder="输入类别，逗号或换行分隔可一次贴多个"></textarea>' +
+            '<textarea class="cover-text" id="coverText' + di + '" data-ci="' + di + '" rows="1" placeholder="如：锦江航运、海华轮船、锦航人力"></textarea>' +
             '<button class="fbtn fdel" data-act="del-cover" data-i="' + di + '" title="删除这条规则">×</button>' +
           '</div>' +
+          '<div class="cover-hint">当前列：<b>' + esc(l.headers[d.col] || ('第 ' + (d.col + 1) + ' 列')) + '</b> · 用顿号、逗号或换行隔开，一次可以贴多个，回车生效</div>' +
+          '<div class="cover-live" id="coverLive' + di + '"></div>' +
           (vals.length ? '<div class="cover-chips">' + vals.map(function (v, vi) {
-            return '<span class="cover-chip">' +
+            var hitN = coverHitCount(l, d.col, v.text);
+            return '<span class="cover-chip' + (hitN ? '' : ' miss') + '">' +
               '<input class="chip-text" data-ci="' + di + '" data-vi="' + vi + '" value="' + esc(v.text) + '" title="改这个取值">' +
               '<input class="chip-min" data-ci="' + di + '" data-vi="' + vi + '" type="number" min="1" step="1" value="' + (v.min || 1) + '" title="这个取值至少抽到几个">' +
+              '<span class="chip-hit" title="当前抽样范围内命中的凭证数">' + (hitN ? ('命中 ' + hitN) : '不存在') + '</span>' +
               '<button class="fbtn fdel" data-act="del-cover-value" data-ci="' + di + '" data-vi="' + vi + '" title="删掉这个取值">×</button>' +
               '</span>';
           }).join('') + '</div>' : '') +
@@ -3845,6 +3986,37 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     h += '<button class="add-toggle" data-act="add-cover">＋ 添加覆盖项</button>';
     h += '</div>';
     return h;
+  }
+
+  /** v1.3：这个取值在当前抽样范围内命中几个凭证（0 = 不存在） */
+  function coverHitCount(l, col, text) {
+    var t = String(text == null ? '' : text).trim();
+    if (!t) return 0;
+    var pop = population(l), n = 0;
+    pop.vouchers.forEach(function (v) {
+      for (var i = 0; i < v.rows.length; i++) {
+        var row = l.rows[v.rows[i]];
+        if (!row) continue;
+        var val = row[col];
+        if (val != null && String(val).indexOf(t) >= 0) { n++; return; }
+      }
+    });
+    return n;
+  }
+
+  /** v1.3：边输入边校验——不重渲染（重渲染会丢焦点），只改提示区 */
+  function updateCoverLive(l, ci, text) {
+    var box = document.getElementById('coverLive' + ci);
+    if (!box) return;
+    var d = (S.sm.coverDims || [])[ci];
+    if (!d) return;
+    var list = parseCoverValues(text);
+    if (!list.length) { box.innerHTML = ''; return; }
+    box.innerHTML = list.map(function (t) {
+      var n = coverHitCount(l, d.col, t);
+      return n ? ('<span class="cv-ok">' + esc(t) + ' 命中 ' + n + ' 个凭证</span>')
+        : ('<span class="cv-bad">' + esc(t) + ' 不存在</span>');
+    }).join('　');
   }
 
   /** 覆盖项 → 抽样算法用的覆盖单元（hit 由本清单的行值算） */
@@ -4136,8 +4308,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   }
 
   /** 本次抽凭结果表：列由「抽样明细字段」决定 */
-  function resultFieldsTable(l, keys) {
-    var res = sampleItems(l, keys);
+  function resultFieldsTable(l) {
+    var res = sampleItems(l);
     var flds = ensureFields(l);
     var hasNo = flds.indexOf(-2) >= 0;
     var list = res.items.slice(0, 30);
@@ -4147,7 +4319,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       var num = (fi >= 0 && l.types[fi] === 'number') || fi === res.dCol || fi === res.cCol;
       return '<th' + (num ? ' class="num"' : '') + '>' + esc(fieldName(l, fi)) + '</th>';
     }).join('');
-    html += '<th style="width:44px"></th></tr></thead><tbody>';
+    html += '<th style="width:44px"></th><th style="width:30px"></th></tr></thead><tbody>';
     list.forEach(function (it, i) {
       html += '<tr>';
       if (!hasNo) html += '<td>' + (i + 1) + '</td>';
@@ -4158,10 +4330,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         if (isNum) return '<td class="num" title="' + esc(disp) + '">' + esc(disp) + '</td>';
         return '<td title="' + esc(disp) + '"><span class="ell' + (fi === -1 ? ' ell-k' : '') + '">' + esc(disp) + '</span></td>';
       }).join('');
-      html += '<td><span class="exp" data-act="view-voucher" data-k="' + esc(it.p.key) + '">明细</span></td></tr>';
+      var manRep = (it.p.reps || []).some(function (r) { return r.manual; });
+      html += '<td><span class="exp" data-act="view-voucher" data-k="' + esc(it.p.key) + '">明细</span>' +
+        (manRep ? '<span class="vg-flag" title="这条凭证的取值行由人工指定">人工取值行</span>' : '') + '</td>' +
+        '<td><button class="x-del" data-act="del-pool-item" data-k="' + esc(it.p.key) + '" title="从样本里删掉这张凭证">×</button></td></tr>';
     });
-    if (keys.length > 30) {
-      html += '<tr><td colspan="' + (flds.length + (hasNo ? 1 : 2)) + '" style="color:#7d8794;text-align:center">另有 ' + (keys.length - 30) + ' 个凭证，见右侧抽样集</td></tr>';
+    if (res.items.length > 30) {
+      html += '<tr><td colspan="' + (flds.length + (hasNo ? 1 : 3)) + '" style="color:#7d8794;text-align:center">另有 ' + (res.items.length - 30) + ' 个凭证，见下方抽样集清单</td></tr>';
     }
     return html + '</tbody></table></div>';
   }
@@ -5400,12 +5575,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     rows4.push(['底稿粘贴字段', fields.map(function (fi) { return fieldName(l, fi); }).join(' → ')]);
     rows4.push(['导出时间', timeLabel(Date.now())]);
     rows4.push(['', '']);
-    rows4.push(['抽凭批次记录', '']);
-    (l.batches || []).forEach(function (b) {
-      rows4.push([timeLabel(b.at), b.keys.length + ' 个凭证 / ' + nf(b.rows) + ' 行 · 种子 ' + b.seed +
-        (b.coverage ? ' · 覆盖 ' + (b.months || []).length + ' 月' : '') +
-        (b.sm && b.sm.amtOn ? ' · 大额覆盖 ' + b.sm.amtTopPct + '%/' + (b.sm.amtQuotaN == null ? b.sm.amtQuota + '%' : b.sm.amtQuotaN + ' 个') : '')]);
-    });
+    /* v1.3：一轮制——只记本轮；历史去「导出记录」里查 */
+    var lastB = (l.batches || [])[l.batches.length - 1];
+    rows4.push(['本轮抽样记录', lastB ? (lastB.keys.length + ' 个凭证 / ' + nf(lastB.rows) + ' 行 · 种子 ' + lastB.seed +
+      (lastB.coverage ? ' · 覆盖 ' + (lastB.months || []).length + ' 月' : '') +
+      (lastB.sm && lastB.amtOn ? ' · 大额覆盖 ' + lastB.sm.amtTopPct + '%/' + (lastB.sm.amtQuotaN == null ? lastB.sm.amtQuota + '%' : lastB.sm.amtQuotaN + ' 个') : '')) : '（本轮无抽凭记录）']);
+    rows4.push(['导出记录', ((l.exports || []).length) + ' 条（含本次导出）']);
+    var manualN = (l.pool || []).filter(function (p) { return p.source === 'manual'; }).length;
+    if (manualN) rows4.push(['手选加入', manualN + ' 个凭证由人工勾选加入（非随机抽中）']);
+    var manN = countManualReps(l);
+    if (manN) rows4.push(['人工指定取值行', manN + ' 个凭证的取值行由人工指定（非「组内金额最大的命中行」）']);
 
     /* 5 月份分布 */
     var mstat = {};
@@ -5433,8 +5612,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (!l || !l.pool.length) return toast('抽样集为空', 'warn');
     var sheets = buildSampleSheets(l);
     var n = sheets[0].rows.length - 1;
-    download(C.buildXlsx(sheets), l.name + '_抽样样本_' + stamp() + '.xlsx');
-    toast('已导出 ' + n + ' 个凭证（抽样明细 ' + n + ' 条 / 底稿 ' + sheets[2].rows[0].length + ' 列）', 'ok');
+    var filename = l.name + '_抽样样本_' + stamp() + '.xlsx';
+    /* v1.3：先写导出记录，再清空——导出即这一轮结束，下一轮能再抽到同样的凭证 */
+    if (!l.exports) l.exports = [];
+    var gs = vgroupsActive(l);
+    var sents = gs.map(function (g) { return groupSentence(l, g.conds, g.logic); }).filter(function (x) { return !!x; });
+    l.exports.push({
+      id: uid(), at: Date.now(), n: n, rows: poolRows(l),
+      keys: (l.pool || []).map(function (p) { return p.key; }),
+      conds: sents, condText: filterDesc(l),
+      scope: S.sm.scope, seed: S.sm.seed, nTarget: S.sm.n,
+      covers: coverUnitsFor(l).map(function (u) { return u.label + ' 至少 ' + u.min + ' 个'; }),
+      file: filename
+    });
+    download(C.buildXlsx(sheets), filename);
+    l.pool = [];
+    invalidatePool(l);
+    delete S.lastRun[l.id];
+    saveSoon();
+    render();
+    toast('已导出 ' + n + ' 个凭证（抽样明细 ' + n + ' 条 / 底稿 ' + sheets[2].rows[0].length + ' 列），这一轮结束，样本已清空', 'ok');
+  }
+
+  /** v1.3：人工指定取值行的凭证数（导出参数页留痕用） */
+  function countManualReps(l) {
+    var n = 0;
+    (l.pool || []).forEach(function (p) {
+      (p.reps || []).forEach(function (r) { if (r.manual) n++; });
+    });
+    return n;
   }
 
   function keyDesc(l) {
@@ -5539,22 +5745,93 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
   /* ============================================================
    * 凭证明细弹窗
    * ============================================================ */
+  /** v1.3：把这条凭证在这一组的取值行改成人工指定的一行；rowIdx < 0 = 恢复默认 */
+  function setRepRow(l, key, gid, rowIdx) {
+    var p = (l.pool || []).filter(function (x) { return x.key === key; })[0];
+    if (!p) return false;
+    if (!p.reps) p.reps = [];
+    var c = ensureDerived(l);
+    var v = c.byKey.get(key);
+    var rep = null;
+    p.reps.forEach(function (r) { if (r.gid === gid) rep = r; });
+    if (!rep || !v) return false;
+    if (rowIdx < 0) {
+      var gs = exportGroups(l), g = null;
+      gs.forEach(function (x) { if (x.id === gid) g = x; });
+      if (!g) return false;
+      var conds = actConds(g.conds);
+      var hits = [];
+      v.rows.forEach(function (ri) { if (condsHit(l.rows[ri], conds, g.logic, l, c.keys[ri])) hits.push(ri); });
+      var best = -1, bestAmt = -Infinity;
+      var cand = hits.length ? hits : v.rows;
+      cand.forEach(function (ri) { var a = rowAmount(l, ri); if (a > bestAmt) { bestAmt = a; best = ri; } });
+      rep.row = best;
+      rep.hits = hits.length;
+      rep.manual = false;
+    } else {
+      rep.row = rowIdx;
+      rep.manual = true;
+    }
+    rep.amt = rowAmount(l, rep.row);
+    return true;
+  }
+
   function viewVoucher(key) {
     var l = active();
     var c = ensureDerived(l);
     var v = c.byKey.get(key);
     if (!v) return;
     var cols = l.headers.map(function (h, i) { return i; });
+    /* v1.3：按条件组列出候选分录，可把其中一条「设为取值行」（默认是组内金额最大的命中行） */
+    var gs = exportGroups(l);
+    var pit = (l.pool || []).filter(function (p) { return p.key === key; })[0];
+    var body = '<div class="voucher-groups">';
+    if (!gs.length) {
+      body += '<div class="note">没有生效的条件组，这条凭证的取值行由算法定（金额最大的一行）。</div>';
+    } else {
+      gs.forEach(function (g, gi) {
+        var conds = actConds(g.conds);
+        var hits = [];
+        v.rows.forEach(function (ri) { if (condsHit(l.rows[ri], conds, g.logic, l, c.keys[ri])) hits.push(ri); });
+        var cur = pit ? repOf({ p: pit }, g.id, gi) : null;
+        body += '<div class="vg-box"><div class="vg-h">组 ' + (gi + 1) + ' · ' + esc(g.name || vgroupName(l, g)) + '</div>';
+        body += '<div class="vg-cur">当前取值行：' + (cur ? ('第 ' + ((cur.row || 0) + 1) + ' 行' + (cur.amt != null ? (' · ' + C.fmtAmount(cur.amt)) : '') + (cur.manual ? ' · <b>人工指定</b>' : '')) : '（这一组在这张凭证里没有命中）');
+        if (cur && cur.manual) body += ' <button class="btn sm ghost" data-act="rep-default" data-k="' + esc(key) + '" data-g="' + esc(g.id) + '">恢复默认取值行</button>';
+        body += '</div>';
+        if (!hits.length) body += '<div class="note">这一组在这张凭证里没有命中的分录，取值行回退为凭证内金额最大的一行。</div>';
+        else {
+          body += '<table class="mini-table"><thead><tr><th style="width:56px">原表行</th>' +
+            cols.slice(0, 5).map(function (ci) { return '<th>' + esc(l.headers[ci]) + '</th>'; }).join('') +
+            '<th style="width:92px">金额</th><th style="width:96px">操作</th></tr></thead><tbody>';
+          hits.forEach(function (ri) {
+            var isCur = cur && cur.row === ri;
+            body += '<tr' + (isCur ? ' class="cur"' : '') + '>';
+            body += '<td class="sm">' + (ri + 1) + '</td>';
+            cols.slice(0, 5).forEach(function (ci) {
+              var val = l.rows[ri][ci], t = l.types[ci];
+              body += '<td class="' + (t === 'number' ? 'num' : '') + '">' + esc(t === 'number' ? C.fmtCell(val, t) : (val == null ? '' : val)) + '</td>';
+            });
+            body += '<td class="num">' + esc(C.fmtAmount(rowAmount(l, ri))) + '</td>';
+            body += '<td>' + (isCur ? '<span class="vg-flag">当前取值行</span>' : ('<button class="btn sm" data-act="rep-set" data-k="' + esc(key) + '" data-g="' + esc(g.id) + '" data-r="' + ri + '">设为取值行</button>')) + '</td>';
+            body += '</tr>';
+          });
+          body += '</tbody></table>';
+        }
+        body += '</div>';
+      });
+    }
+    body += '<details class="voucher-all"><summary>整张凭证的全部 ' + v.rows.length + ' 行</summary>' +
+      '<div class="table-wrap" style="max-height:40vh;margin-top:8px"><table class="grid"><thead><tr>' +
+      cols.map(function (ci) { return '<th><div class="th-in"><span class="th-name">' + esc(l.headers[ci]) + '</span></div></th>'; }).join('') +
+      '</tr></thead><tbody>' + v.rows.map(function (ri) {
+        return '<tr>' + cols.map(function (ci) {
+          var val = l.rows[ri][ci], t = l.types[ci];
+          return '<td class="' + (t === 'number' ? 'num' : '') + '">' + esc(t === 'number' ? C.fmtCell(val, t) : val) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div></details></div>';
     var ov = modal({
       title: '凭证明细', sub: key + ' · ' + v.rows.length + ' 行', width: 1000,
-      body: '<div class="table-wrap" style="max-height:60vh"><table class="grid"><thead><tr>' +
-        cols.map(function (ci) { return '<th><div class="th-in"><span class="th-name">' + esc(l.headers[ci]) + '</span></div></th>'; }).join('') +
-        '</tr></thead><tbody>' + v.rows.map(function (ri) {
-          return '<tr>' + cols.map(function (ci) {
-            var val = l.rows[ri][ci], t = l.types[ci];
-            return '<td class="' + (t === 'number' ? 'num' : '') + '">' + esc(t === 'number' ? C.fmtCell(val, t) : val) + '</td>';
-          }).join('') + '</tr>';
-        }).join('') + '</tbody></table></div>'
+      body: body
     });
   }
 
@@ -5753,6 +6030,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         var g1 = vgOf(l, t.getAttribute('data-g'));
         if (!g1) return;
         g1.on = t.checked;
+        lstate(l).page = 1;
+        render(); saveSoon(); break;
+      }
+
+      case 'toggle-vg-only': {
+        /* v1.3：只看本条件——只显示这一组命中的分录，表格按凭证折叠 */
+        var go = vgOf(l, t.getAttribute('data-g'));
+        if (!go) return;
+        go.only = !go.only;
         lstate(l).page = 1;
         render(); saveSoon(); break;
       }
@@ -5957,7 +6243,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         var seed = S.sm.seed || String(Date.now()).slice(-9);
         var res = C.drawVouchers({
           vouchers: population(l).vouchers,
-          n: S.sm.n,
+          n: drawTarget(l),
           months: S.sm.coverage ? (S.sm.months || []) : null,
           minPerMonth: S.sm.minPerMonth,
           seed: seed,
@@ -6030,6 +6316,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       case 'view-voucher':
         viewVoucher(t.getAttribute('data-k')); break;
 
+      case 'rep-set': {
+        /* v1.3：人工指定取值行（只允许命中该条件的分录） */
+        var rk = t.getAttribute('data-k');
+        if (setRepRow(l, rk, t.getAttribute('data-g'), +t.getAttribute('data-r'))) { saveSoon(); render(); }
+        var ovo = document.querySelector('.overlay'); if (ovo) ovo.remove();
+        viewVoucher(rk);
+        break;
+      }
+
+      case 'rep-default': {
+        var dk = t.getAttribute('data-k');
+        if (setRepRow(l, dk, t.getAttribute('data-g'), -1)) { saveSoon(); render(); }
+        var ovo2 = document.querySelector('.overlay'); if (ovo2) ovo2.remove();
+        viewVoucher(dk);
+        break;
+      }
+
       /* --- 类别覆盖（v1.2：一条规则 = 一列 + 多个取值）--- */
       case 'add-cover': {
         var lcv = active();
@@ -6037,7 +6340,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
         if (!S.sm.coverDims) S.sm.coverDims = [];
         /* v1.2：规则上限与取值上限同一个数（30）——位掩码卡的是取值个数，规则不再额外设更小的限制 */
         if (S.sm.coverDims.length >= 30) { toast('覆盖规则最多 30 条', 'warn'); break; }
-        S.sm.coverDims.push({ id: uid(), col: 0, values: [] });
+        /* v1.3：默认选摘要列（识别不到就退回第 1 列），输入框旁会显示当前列 */
+        var sc = C.findCol(lcv.headers, C.PATTERNS.summary);
+        S.sm.coverDims.push({ id: uid(), col: sc >= 0 ? sc : 0, values: [] });
         persistSm(lcv);
         renderStageSample();
         break;
@@ -6059,10 +6364,34 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
       }
 
       /* --- 抽样集（v1.2：清单常驻在抽凭页上）--- */
+      case 'fold-toggle': {
+        /* v1.3：按凭证折叠（一凭证一行，点开看这张凭证的行） */
+        var fk = t.getAttribute('data-k');
+        var fu = lstate(l);
+        if (!fu.fold) fu.fold = {};
+        fu.fold[fk] = !fu.fold[fk];
+        render(); saveSoon(); break;
+      }
+
       case 'pool-toggle': {
         var k = t.getAttribute('data-k');
         S.ui.poolOpen[k] = !S.ui.poolOpen[k];
         render(); break;
+      }
+
+      case 'del-pool-item': {
+        /* v1.3：本次抽凭结果表里逐条删除（删掉的是这张凭证） */
+        var kx = t.getAttribute('data-k');
+        removeVoucher(l, kx);
+        saveSoon(); render();
+        break;
+      }
+
+      case 'toggle-export': {
+        var eid = t.getAttribute('data-id');
+        S.ui.expOpen[eid] = !S.ui.expOpen[eid];
+        renderStageSample();
+        break;
       }
 
       case 'pool-del': {
@@ -6140,6 +6469,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WBCore;
     if (t.id === 'glibQ') { S.ui.glibQuery = t.value; debounceGlib(); return; }
     if (t.id === 'smN') { S.sm.n = Math.max(0, +t.value || 0); return; }
     /* v1.2：cover-text 是"草稿框"，回车或失焦才提交成气泡（不在输入过程中改模型） */
+    /* v1.3：输入过程中只更新提示区（实时校验「xxx 不存在」），不动模型、不重渲染 */
+    if (t.classList && t.classList.contains('cover-text')) {
+      updateCoverLive(l, +t.getAttribute('data-ci'), t.value);
+      return;
+    }
     if (t.id === 'smMin') { S.sm.minPerMonth = Math.max(0, +t.value || 0); debounceSample(); return; }
     if (t.id === 'smSeed') { S.sm.seed = t.value; return; }
     if (t.id === 'condV1') { S.ui.draftCond.v1 = t.value; return; }

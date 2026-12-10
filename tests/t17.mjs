@@ -256,42 +256,25 @@ const poolUi = await step('右栏抽样集面板与弹窗都取消，清单常�
 ok('右栏没有 #panelPool，抽凭页有「抽样集清单」卡', poolUi && poolUi.noPanel && poolUi.hasCard, poolUi);
 ok('抽样集弹窗入口取消（没有「查看 / 删除」按钮）', poolUi && !poolUi.hasBtn, poolUi);
 
-/* ---------- 8 抽凭批次上方有导出按钮 ---------- */
-const exp = await step('抽凭批次卡片里有导出按钮', () => ev(`(()=>{
+/* ---------- 8 导出按钮（v1.3：卡片改名为「导出记录」） ---------- */
+const exp = await step('导出记录卡片里有导出按钮', () => ev(`(()=>{
   const cards=[...document.querySelectorAll('#stageSample .card')];
-  const bc=cards.filter(function(c){return (c.querySelector('.card-title')||{innerText:''}).innerText.indexOf('抽凭批次')>=0;})[0];
+  const bc=cards.filter(function(c){return (c.querySelector('.card-title')||{innerText:''}).innerText.indexOf('导出记录')>=0;})[0];
   const b=bc?bc.querySelector('[data-act=export]'):null;
   return {hasCard:!!bc, hasBtn:!!b, label:b?b.innerText.trim():''};
 })()`));
-ok('抽凭批次区上方有「导出样本 xlsx」按钮', exp && exp.hasBtn && /导出/.test(exp.label || ''), exp);
+ok('「导出记录」卡里有「导出样本 xlsx」按钮', exp && exp.hasCard && exp.hasBtn && /导出/.test(exp.label || ''), exp);
 
-/* ---------- 9 「删除本次结果」 ---------- */
-const delRes = await step('「删除本次结果」移除该批、手选的保留', () => ev(`(async()=>{
+/* ---------- 9 v1.3：整批「删除本次结果」取消，改成逐条删除 / 导出即结束 ---------- */
+const delRes = await step('v1.3：结果表每行可删，整批删除按钮没了', () => ev(`(()=>{
   const l=window.__WB.S.lists[0];
-  const lb=(l.batches||[]).slice(-1)[0];
-  if(!lb) return {noBatch:true};
-  const bid=lb.id, keys=lb.keys.slice();
-  const v0=l._c.voucherList.filter(function(v){return keys.indexOf(v.key)<0;})[0];
-  const mk=v0?v0.key:null;
-  if(mk) l.pool.push({key:mk,source:'manual',batchId:null,at:Date.now(),reps:[]});
-  const poolBefore=l.pool.length;
-  const btn=document.querySelector('[data-act=undo-batch][data-id="'+bid+'"]');
-  if(!btn) return {noBtn:true, poolBefore:poolBefore};
-  btn.click();
-  const okb=document.querySelector('#c2ok');
-  if(!okb) return {noConfirm:true, poolBefore:poolBefore};
-  okb.click();
-  const l2=window.__WB.S.lists[0];
-  const left=l2.pool.map(function(p){return p.key;});
-  return {poolBefore:poolBefore, poolAfter:l2.pool.length,
-    batchGone:!(l2.batches||[]).some(function(x){return x.id===bid;}),
-    batchLeft:l2.pool.filter(function(p){return p.batchId===bid;}).length,
-    manualKept: mk ? left.indexOf(mk)>=0 : null};
-})()`, true));
-ok('「删除本次结果」撤销该批、批次记录一起删',
-  delRes && delRes.batchGone && delRes.batchLeft === 0 && delRes.poolAfter < delRes.poolBefore, delRes);
-ok('手动加样的凭证不跟着删',
-  delRes && delRes.manualKept === true, delRes);
+  const hasUndo=!!document.querySelector('[data-act=undo-batch]');
+  const dels=document.querySelectorAll('#stageSample [data-act=del-pool-item]').length;
+  const poolN=(l.pool||[]).length;
+  return {hasUndo:hasUndo, rowDels:dels, poolN:poolN};
+})()`));
+ok('v1.3：没有整批「删除本次结果」了（导出即结束这一轮）', delRes && !delRes.hasUndo, delRes);
+ok('v1.3：本次抽凭结果每一行右侧都有删除按钮', delRes && delRes.rowDels > 0, delRes);
 
 if (errs.length) { console.log('\n⚠ 运行期报错：\n' + errs.join('\n')); fail++; }
 else console.log('\n✔ 无运行期报错');
